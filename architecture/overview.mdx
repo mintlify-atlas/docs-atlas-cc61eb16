@@ -1,0 +1,297 @@
+---
+title: Architecture Overview
+description: Understanding RegistroX's MVVM architecture and application structure
+---
+
+# Architecture Overview
+
+RegistroX follows a modern Android architecture pattern based on **MVVM (Model-View-ViewModel)** with clear separation of concerns and unidirectional data flow.
+
+## Architecture Pattern
+
+<Info>
+The app uses **MVVM (Model-View-ViewModel)** pattern combined with **Repository pattern** for data management and **Jetpack Compose** for declarative UI.
+</Info>
+
+### Architecture Layers
+
+```mermaid
+graph TB
+    UI[UI Layer - Compose Screens]
+    VM[ViewModel Layer]
+    REPO[Repository Layer]
+    DS[Data Sources]
+    
+    UI -->|Observes State| VM
+    UI -->|User Actions| VM
+    VM -->|StateFlow/State| UI
+    VM -->|Calls| REPO
+    REPO -->|Data| VM
+    REPO -->|Network| DS
+    REPO -->|Local Storage| DS
+    
+    style UI fill:#e1f5ff
+    style VM fill:#fff4e1
+    style REPO fill:#e8f5e9
+    style DS fill:#f3e5f5
+```
+
+## Application Structure
+
+The RegistroX codebase is organized into the following main packages:
+
+<Steps>
+
+### UI Layer
+Contains all user interface components built with Jetpack Compose:
+- **Screens**: Full-screen composables (HomeScreen, LoginScreen, ProfileScreen)
+- **ViewModels**: State management and business logic
+- **Components**: Reusable UI components (BottomBar, TopBar, Cards)
+- **Theme**: Material Design 3 theming and styling
+
+### Data Layer
+Handles all data operations and state persistence:
+- **Repositories**: Abstract data sources and provide clean API to ViewModels
+- **Remote**: Retrofit API services for backend communication
+- **DataStore**: Local data persistence using Jetpack DataStore
+- **Models**: Data classes representing business entities
+
+### Navigation
+Manages app navigation flow:
+- **NavGraph**: Defines navigation graph and screen routes
+- **Routes**: Central route definitions
+- **BottomNavItem**: Bottom navigation configuration
+
+</Steps>
+
+## Dependency Flow
+
+```kotlin
+// MainActivity.kt - Dependency injection example
+@Composable
+fun RegistroXApp() {
+    val context = LocalContext.current
+    val app = context.applicationContext as Application
+
+    // Create dependencies
+    val authRepository = remember { AuthRepository() }
+    val authDataStore = remember { AuthDataStore(context) }
+    val entradasDataStore = remember { EntradasDataStore(context) }
+
+    // Create ViewModels with dependencies
+    val loginViewModel: LoginViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { 
+                LoginViewModel(app, authRepository, authDataStore) 
+            }
+        }
+    )
+
+    val carritoViewModel: CarritoViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { 
+                CarritoViewModel(app, entradasDataStore, authDataStore) 
+            }
+        }
+    )
+
+    // Navigation setup
+    NavGraph(
+        navController = navController,
+        loginViewModel = loginViewModel,
+        carritoViewModel = carritoViewModel,
+        // ... other ViewModels
+    )
+}
+```
+
+<Note>
+Dependencies are created at the app level in `MainActivity.kt` and passed down through the component tree. ViewModels are created using `viewModel()` with custom factories for dependency injection.
+</Note>
+
+## Key Architectural Principles
+
+<Accordion title="Separation of Concerns">
+Each layer has a single responsibility:
+- **UI Layer**: Display data and handle user interactions
+- **ViewModel**: Hold and manage UI state, execute business logic
+- **Repository**: Abstract data sources and provide unified data API
+- **Data Sources**: Handle network calls and local storage
+</Accordion>
+
+<Accordion title="Unidirectional Data Flow">
+Data flows in one direction through the architecture:
+
+1. **User Action** → UI emits event to ViewModel
+2. **ViewModel** → Processes event and calls Repository
+3. **Repository** → Fetches/updates data from sources
+4. **ViewModel** → Updates StateFlow with new state
+5. **UI** → Observes StateFlow and recomposes
+
+```kotlin
+// Example: Login flow
+LoginScreen ──(onLoginClick)──> LoginViewModel
+                                      │
+                                  login()
+                                      │
+                                      ▼
+                              AuthRepository.login()
+                                      │
+                                      ▼
+                              RetrofitInstance.api
+                                      │
+                                      ▼
+                          _user.value = User(...)
+                                      │
+                                      ▼
+                          StateFlow<User> emits
+                                      │
+                                      ▼
+                      LoginScreen observes and recomposes
+```
+</Accordion>
+
+<Accordion title="State Management">
+The app uses Kotlin's **StateFlow** and Compose's **State** for reactive state management:
+
+```kotlin
+class LoginViewModel : AndroidViewModel {
+    private val _user = MutableStateFlow<User?>(null)
+    val user: StateFlow<User?> = _user
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading
+}
+```
+
+```kotlin
+@Composable
+fun LoginScreen(viewModel: LoginViewModel) {
+    val user by viewModel.user.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    
+    // UI recomposes automatically when state changes
+}
+```
+</Accordion>
+
+<Accordion title="Reactive Programming">
+Leverages Kotlin Coroutines and Flow for asynchronous operations:
+- **Coroutines** for async/await style network calls
+- **StateFlow** for observable state streams
+- **viewModelScope** for lifecycle-aware coroutines
+- **collectAsStateWithLifecycle** for safe state collection in Compose
+</Accordion>
+
+## Application Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant App as MainActivity
+    participant VM as LoginViewModel
+    participant DS as AuthDataStore
+    participant Nav as NavGraph
+    
+    App->>DS: Check stored credentials
+    DS-->>VM: Restore user session
+    VM->>VM: Initialize _user state
+    App->>Nav: Determine startDestination
+    alt User logged in
+        Nav->>Nav: Navigate to HomeScreen
+    else Not logged in
+        Nav->>Nav: Navigate to LoginScreen
+    end
+```
+
+<Steps>
+
+### App Initialization
+1. `MainActivity.onCreate()` is called
+2. Dependencies are initialized (Repositories, DataStores)
+3. ViewModels are created with their dependencies
+4. `AuthDataStore` checks for stored user session
+
+### State Restoration
+1. `LoginViewModel.init` checks `AuthDataStore` for saved credentials
+2. If found, user state is restored
+3. Navigation determines start destination based on auth state
+
+### Runtime Flow
+1. User interacts with UI
+2. Events are sent to ViewModel
+3. ViewModel executes business logic via Repository
+4. State updates trigger UI recomposition
+
+</Steps>
+
+## Technology Stack
+
+| Layer | Technologies |
+|-------|-------------|
+| **UI** | Jetpack Compose, Material Design 3 |
+| **State Management** | StateFlow, Compose State, LiveData |
+| **Concurrency** | Kotlin Coroutines, Flow |
+| **Navigation** | Jetpack Navigation Compose |
+| **Networking** | Retrofit, OkHttp, Gson |
+| **Local Storage** | Jetpack DataStore |
+| **Dependency Injection** | Manual DI with viewModelFactory |
+| **Architecture** | MVVM, Repository Pattern |
+
+## Project Structure
+
+```
+com.example.registrox_proyecto/
+├── MainActivity.kt                    # App entry point
+├── ui/
+│   ├── screens/                      # Screen composables
+│   │   ├── HomeScreen.kt
+│   │   ├── LoginScreen.kt
+│   │   ├── ProfileScreen.kt
+│   │   └── ...
+│   ├── viewmodel/                    # ViewModels
+│   │   ├── LoginViewModel.kt
+│   │   ├── CarritoViewModel.kt
+│   │   └── ...
+│   ├── components/                   # Reusable UI components
+│   │   ├── bottombar/
+│   │   ├── topbar/
+│   │   └── cards/
+│   └── theme/                        # Material theming
+├── data/
+│   ├── repository/                   # Repository layer
+│   │   ├── AuthRepository.kt
+│   │   ├── EntradasRepository.kt
+│   │   └── ComprasRepository.kt
+│   ├── remote/                       # Network layer
+│   │   ├── RetrofitInstance.kt
+│   │   ├── EntradasApiService.kt
+│   │   └── ComprasApiService.kt
+│   ├── datastore/                    # Local persistence
+│   │   ├── AuthDataStore.kt
+│   │   └── EntradasDataStore.kt
+│   └── model/                        # Data models
+│       ├── User.kt
+│       ├── Entrada.kt
+│       └── Compra.kt
+├── navigation/                       # Navigation setup
+│   ├── NavGraph.kt
+│   ├── Routes.kt
+│   └── BottomNavItem.kt
+└── utils/                            # Utility classes
+    ├── NetworkUtils.kt
+    └── QRCodeGenerator.kt
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Data Layer" icon="database" href="/architecture/data-layer">
+    Explore repositories, API services, and data management
+  </Card>
+  <Card title="UI Layer" icon="mobile" href="/architecture/ui-layer">
+    Learn about Compose screens, ViewModels, and components
+  </Card>
+  <Card title="Navigation" icon="route" href="/architecture/navigation">
+    Understand navigation structure and routing
+  </Card>
+</CardGroup>

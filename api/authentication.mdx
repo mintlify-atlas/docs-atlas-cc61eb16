@@ -1,0 +1,305 @@
+---
+title: Authentication & Users
+description: User management and authentication endpoints
+---
+
+Manage user accounts, authentication, and profile images.
+
+## Get All Users
+
+<ParamField path="GET /api/v1/usuarios" type="endpoint">
+  Retrieve a list of all registered users.
+</ParamField>
+
+**Endpoint:** `GET /api/v1/usuarios`
+
+**Response:**
+
+<ResponseField name="response" type="Usuario[]">
+  Array of user objects
+  
+  <Expandable title="Usuario properties">
+    <ResponseField name="id" type="long">
+      Unique user identifier
+    </ResponseField>
+    
+    <ResponseField name="email" type="string" required>
+      User's email address
+    </ResponseField>
+    
+    <ResponseField name="password" type="string">
+      User's password (nullable, typically omitted in responses)
+    </ResponseField>
+    
+    <ResponseField name="rol" type="Rol" required>
+      User's role object
+      
+      <Expandable title="Rol properties">
+        <ResponseField name="id" type="long">
+          Role identifier (1 = TRABAJADOR, 2 = USUARIO)
+        </ResponseField>
+        
+        <ResponseField name="nombre" type="string">
+          Role name ("TRABAJADOR" or "USUARIO")
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example Request:**
+
+```kotlin
+val response = RetrofitInstance.api.getUsuarios()
+if (response.isSuccessful) {
+    val usuarios = response.body()
+}
+```
+
+**Example Response:**
+
+```json
+[
+  {
+    "id": 1,
+    "email": "usuario@example.com",
+    "rol": {
+      "id": 2,
+      "nombre": "USUARIO"
+    }
+  },
+  {
+    "id": 2,
+    "email": "admin@registrox.cl",
+    "rol": {
+      "id": 1,
+      "nombre": "TRABAJADOR"
+    }
+  }
+]
+```
+
+## Create User
+
+<ParamField path="POST /api/v1/usuarios" type="endpoint">
+  Register a new user account.
+</ParamField>
+
+**Endpoint:** `POST /api/v1/usuarios`
+
+**Request Body:**
+
+<ParamField body="email" type="string" required>
+  User's email address. If email ends with `@registrox.cl`, user is assigned TRABAJADOR role, otherwise USUARIO role.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  User's password
+</ParamField>
+
+<ParamField body="rol" type="Rol" required>
+  Role object containing id and nombre
+  
+  <Expandable title="Rol structure">
+    <ParamField body="id" type="long">
+      Role ID: 1 for TRABAJADOR, 2 for USUARIO
+    </ParamField>
+    
+    <ParamField body="nombre" type="string">
+      Role name: "TRABAJADOR" or "USUARIO"
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+**Response:**
+
+<ResponseField name="response" type="Usuario">
+  Created user object (without password)
+</ResponseField>
+
+**Example Request:**
+
+```kotlin
+val nuevoUsuario = Usuario(
+    email = "nuevo@example.com",
+    password = "securePassword123",
+    rol = Rol(id = 2, nombre = "USUARIO")
+)
+
+val response = RetrofitInstance.api.createUsuario(nuevoUsuario)
+if (response.isSuccessful) {
+    val usuario = response.body()
+    Log.d("API", "Usuario creado: ${usuario?.email}")
+}
+```
+
+**Example Response:**
+
+```json
+{
+  "id": 3,
+  "email": "nuevo@example.com",
+  "rol": {
+    "id": 2,
+    "nombre": "USUARIO"
+  }
+}
+```
+
+## Get Profile Images
+
+<ParamField path="GET /api/v1/imagenes" type="endpoint">
+  Retrieve all profile images.
+</ParamField>
+
+**Endpoint:** `GET /api/v1/imagenes`
+
+**Response:**
+
+<ResponseField name="response" type="ImagenPerfil[]">
+  Array of profile image objects
+  
+  <Expandable title="ImagenPerfil properties">
+    <ResponseField name="id" type="long">
+      Image identifier
+    </ResponseField>
+    
+    <ResponseField name="imageUrl" type="string" required>
+      URL or path to the image
+    </ResponseField>
+    
+    <ResponseField name="usuario" type="Usuario" required>
+      Associated user object
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example Request:**
+
+```kotlin
+val response = RetrofitInstance.api.getImagenes()
+if (response.isSuccessful) {
+    val imagenes = response.body()
+    val imagenUsuario = imagenes?.find { it.usuario.id == usuarioId }
+}
+```
+
+**Example Response:**
+
+```json
+[
+  {
+    "id": 1,
+    "imageUrl": "/uploads/profile_123.jpg",
+    "usuario": {
+      "id": 1,
+      "email": "usuario@example.com",
+      "rol": {
+        "id": 2,
+        "nombre": "USUARIO"
+      }
+    }
+  }
+]
+```
+
+## Upload Profile Image
+
+<ParamField path="POST /api/v1/imagenes/upload" type="endpoint">
+  Upload a profile image for a user (multipart form data).
+</ParamField>
+
+**Endpoint:** `POST /api/v1/imagenes/upload`
+
+**Content-Type:** `multipart/form-data`
+
+**Parameters:**
+
+<ParamField query="usuarioId" type="long" required>
+  ID of the user who owns this image
+</ParamField>
+
+<ParamField body="file" type="MultipartBody.Part" required>
+  Image file to upload (multipart form data)
+</ParamField>
+
+**Response:**
+
+<ResponseField name="response" type="ImagenPerfil">
+  Created image object with URL and user association
+</ResponseField>
+
+**Example Request:**
+
+```kotlin
+val file = File("/path/to/image.jpg")
+val requestFile = file.asRequestBody("image/*".toMediaTypeOrNull())
+val filePart = MultipartBody.Part.createFormData("file", file.name, requestFile)
+
+val response = RetrofitInstance.api.subirImagenMultipart(
+    file = filePart,
+    usuarioId = 1L
+)
+
+if (response.isSuccessful) {
+    val imagen = response.body()
+    Log.d("API", "Imagen subida: ${imagen?.imageUrl}")
+}
+```
+
+**Example Response:**
+
+```json
+{
+  "id": 2,
+  "imageUrl": "/uploads/profile_456.jpg",
+  "usuario": {
+    "id": 1,
+    "email": "usuario@example.com",
+    "rol": {
+      "id": 2,
+      "nombre": "USUARIO"
+    }
+  }
+}
+```
+
+## Authentication Flow
+
+RegistroX uses a simple authentication pattern:
+
+1. **Registration:** Client calls `POST /api/v1/usuarios` with email, password, and role
+2. **Login:** Client calls `GET /api/v1/usuarios` and finds matching email client-side
+3. **Session:** App stores user data locally using DataStore
+4. **Logout:** Client clears local session data
+
+<Note>
+  The current implementation performs authentication client-side by fetching all users and matching credentials locally. In production, consider implementing server-side authentication with JWT tokens or session management.
+</Note>
+
+**Login Example:**
+
+```kotlin
+suspend fun login(email: String, password: String): Usuario? {
+    val response = RetrofitInstance.api.getUsuarios()
+    
+    if (response.isSuccessful) {
+        val usuarios = response.body() ?: emptyList()
+        return usuarios.find { it.email.equals(email, ignoreCase = true) }
+    }
+    
+    return null
+}
+```
+
+## Role-Based Access
+
+Users are assigned one of two roles:
+
+- **TRABAJADOR** (Worker/Admin) - Role ID 1
+  - Automatically assigned to emails ending with `@registrox.cl`
+  - Full access to ticket management features
+  
+- **USUARIO** (Customer) - Role ID 2
+  - Standard user role
+  - Can purchase and view tickets

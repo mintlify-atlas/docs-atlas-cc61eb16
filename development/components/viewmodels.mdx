@@ -1,0 +1,780 @@
+---
+title: 'ViewModels'
+description: 'Documentation for RegistroX ViewModels and state management patterns'
+---
+
+## Overview
+
+RegistroX uses **MVVM (Model-View-ViewModel)** architecture. ViewModels manage UI state, handle business logic, and survive configuration changes. All ViewModels in RegistroX extend `AndroidViewModel` for application context access.
+
+## ViewModel Architecture
+
+```
+Screen (Composable)
+    ↓ observes state
+ViewModel (StateFlow)
+    ↓ calls methods
+Repository
+    ↓ makes requests
+API / DataStore
+```
+
+## Core ViewModels
+
+RegistroX includes 8 ViewModels located in `ui/viewmodel/`:
+
+<CardGroup cols={2}>
+  <Card title="LoginViewModel" icon="right-to-bracket">
+    Authentication and session management
+  </Card>
+  <Card title="RegisterViewModel" icon="user-plus">
+    User registration logic
+  </Card>
+  <Card title="CarritoViewModel" icon="shopping-cart">
+    Shopping cart and purchase flow
+  </Card>
+  <Card title="ComprasViewModel" icon="receipt">
+    Purchase history management
+  </Card>
+  <Card title="EntradasApiViewModel" icon="ticket">
+    Ticket/entry data fetching
+  </Card>
+  <Card title="ProfileViewModel" icon="user">
+    Profile and image management
+  </Card>
+  <Card title="ScannerViewModel" icon="qrcode">
+    QR code scanning logic
+  </Card>
+  <Card title="UsuarioViewModel" icon="users">
+    User data operations
+  </Card>
+</CardGroup>
+
+## ViewModel Pattern
+
+All ViewModels follow this structure:
+
+```kotlin
+class MyViewModel(
+    application: Application,
+    private val repository: MyRepository
+) : AndroidViewModel(application) {
+    
+    // Private mutable state
+    private val _uiState = MutableStateFlow(MyUiState())
+    // Public immutable state
+    val uiState: StateFlow<MyUiState> = _uiState
+    
+    // Use viewModelScope for coroutines
+    fun loadData() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val data = repository.fetchData()
+                _uiState.update { it.copy(data = data, isLoading = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(error = e.message, isLoading = false) }
+            }
+        }
+    }
+}
+```
+
+## LoginViewModel
+
+**Location**: `ui/viewmodel/LoginViewModel.kt:20-106`
+
+**Purpose**: Manages authentication state, login/logout, and session persistence.
+
+### Implementation
+
+<CodeGroup>
+```kotlin State Management
+class LoginViewModel(
+    application: Application,
+    private val authRepository: AuthRepository,
+    private val authDataStore: AuthDataStore
+) : AndroidViewModel(application) {
+    
+    var justLoggedIn = false
+    
+    // Form state with validation
+    private val _formState = MutableStateFlow(LoginFormState())
+    val formState: StateFlow<LoginFormState> = _formState
+    
+    // Current user
+    private val _user = MutableStateFlow<User?>(null)
+    val user: StateFlow<User?> = _user
+    
+    // Loading indicator
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading
+    
+    init {
+        // Restore session from DataStore on init
+        viewModelScope.launch {
+            val email = authDataStore.email.first() ?: ""
+            val role = authDataStore.role.first() ?: ""
+            
+            if (email.isNotBlank() && role.isNotBlank()) {
+                _user.value = User(
+                    id = 0L,
+                    email = email,
+                    role = if (role == "TRABAJADOR") Role.TRABAJADOR else Role.USUARIO
+                )
+            }
+        }
+    }
+}
+```
+
+```kotlin Form Handling
+fun onEmailChange(value: String) {
+    _formState.update { it.copy(email = value, emailError = null) }
+}
+
+fun onPasswordChange(value: String) {
+    _formState.update { it.copy(password = value, passwordError = null) }
+}
+```
+
+```kotlin Login Logic
+fun login() {
+    viewModelScope.launch {
+        _isLoading.value = true
+        delay(800) // UX: Show loading animation
+        
+        try {
+            val email = _formState.value.email.trim()
+            val password = _formState.value.password
+            
+            val usuarioAPI = authRepository.login(email, password)
+            
+            if (usuarioAPI != null) {
+                val roleEnum = if (usuarioAPI.rol.id?.toInt() == 1) 
+                    Role.TRABAJADOR else Role.USUARIO
+                
+                justLoggedIn = true
+                
+                _user.value = User(
+                    id = usuarioAPI.id ?: 0L,
+                    email = usuarioAPI.email,
+                    role = roleEnum
+                )
+                
+                // Persist session
+                authDataStore.saveUser(usuarioAPI.email, roleEnum.name)
+            } else {
+                _formState.update { it.copy(loginError = "Credenciales incorrectas") }
+            }
+        } catch (e: Exception) {
+            _formState.update { it.copy(loginError = "Error: ${e.localizedMessage}") }
+        }
+        
+        _isLoading.value = false
+    }
+}
+```
+
+```kotlin Logout Logic
+fun logout() {
+    viewModelScope.launch {
+        authDataStore.saveUser("", "")
+        _user.value = null
+        justLoggedIn = false
+        _formState.value = LoginFormState()
+    }
+}
+```
+</CodeGroup>
+
+### Usage in Screen
+
+```kotlin
+@Composable
+fun LoginScreen(navController: NavController, viewModel: LoginViewModel) {
+    val user by viewModel.user.collectAsStateWithLifecycle()
+    val formState by viewModel.formState.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    
+    // Auto-navigate on successful login
+    LaunchedEffect(user) {
+        if (user != null && viewModel.justLoggedIn) {
+            navController.navigate(Routes.OTP) {
+                popUpTo(Routes.LOGIN) { inclusive = true }
+            }
+            viewModel.justLoggedIn = false
+        }
+    }
+    
+    // UI
+    OutlinedTextField(
+        value = formState.email,
+        onValueChange = { viewModel.onEmailChange(it) }
+    )
+    
+    Button(
+        onClick = { viewModel.login() },
+        enabled = !isLoading
+    ) {
+        Text("Iniciar sesión")
+    }
+}
+```
+
+### Dependency Injection
+
+```kotlin
+// In MainActivity.kt:83-87
+val loginViewModel: LoginViewModel = viewModel(
+    factory = viewModelFactory {
+        initializer { LoginViewModel(app, authRepository, authDataStore) }
+    }
+)
+```
+
+## CarritoViewModel
+
+**Location**: `ui/viewmodel/CarritoViewModel.kt:20-198`
+
+**Purpose**: Manages shopping cart, purchases, and user tickets.
+
+### Implementation
+
+<CodeGroup>
+```kotlin State Management
+class CarritoViewModel(
+    application: Application,
+    private val dataStore: EntradasDataStore,
+    private val authDataStore: AuthDataStore? = null
+) : AndroidViewModel(application) {
+    
+    // Observable cart items
+    val carrito = mutableStateListOf<Entrada>()
+    
+    // User's purchased tickets
+    val ticketsUsuario = mutableStateListOf<CompraEntrada>()
+    
+    // Operation feedback messages
+    val mensajeOperacion = mutableStateOf("")
+    
+    // Loading state
+    val isLoading = mutableStateOf(false)
+    
+    private fun context(): Context = getApplication<Application>().applicationContext
+}
+```
+
+```kotlin Cart Operations
+fun agregar(entrada: Entrada) {
+    val existente = carrito.find { it.id == entrada.id }
+    if (existente != null) {
+        // Update quantity if already in cart
+        val actualizado = existente.copy(cantidad = existente.cantidad + entrada.cantidad)
+        carrito.remove(existente)
+        carrito.add(actualizado)
+    } else {
+        carrito.add(entrada)
+    }
+    mensajeOperacion.value = "Entrada agregada al carrito"
+}
+
+fun limpiar() {
+    carrito.clear()
+    mensajeOperacion.value = "Carrito vacio"
+}
+```
+
+```kotlin Purchase Logic
+fun comprar() {
+    viewModelScope.launch {
+        if (!NetworkUtils.isNetworkAvailable(context())) {
+            mensajeOperacion.value = "Sin conexion a internet"
+            return@launch
+        }
+        
+        val email = authDataStore?.email?.firstOrNull() ?: run {
+            mensajeOperacion.value = "Error: usuario no encontrado"
+            return@launch
+        }
+        
+        if (carrito.isEmpty()) {
+            mensajeOperacion.value = "No hay entradas en el carrito"
+            return@launch
+        }
+        
+        try {
+            // Fetch user from API
+            val usuarioResponse = withContext(Dispatchers.IO) {
+                RetrofitInstance.api.getUsuarios()
+            }
+            
+            val usuarioExistente = if (usuarioResponse.isSuccessful) {
+                usuarioResponse.body()?.find { it.email.equals(email, ignoreCase = true) }
+            } else null
+            
+            if (usuarioExistente == null) {
+                mensajeOperacion.value = "Error: usuario no encontrado en el servidor"
+                return@launch
+            }
+            
+            // Create tickets with QR codes
+            val tickets = carrito.map { entrada ->
+                CompraEntrada(
+                    codigoQR = generarCodigoQRUnico(entrada.id, email),
+                    estado = "disponible",
+                    entrada = entrada
+                )
+            }
+            
+            val compra = Compra(usuario = usuarioExistente, compraEntradas = tickets)
+            
+            // Submit purchase
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.apiCompras.createCompra(compra)
+            }
+            
+            if (response.isSuccessful) {
+                mensajeOperacion.value = "Compra registrada correctamente"
+                limpiar()
+                sincronizarEntradasDesdeApi(email)
+            } else {
+                mensajeOperacion.value = "Error al registrar compra (${response.code()})"
+            }
+        } catch (e: Exception) {
+            mensajeOperacion.value = "Error de red: ${e.localizedMessage}"
+        }
+    }
+}
+
+private fun generarCodigoQRUnico(entradaId: Long?, email: String): String {
+    val timestamp = System.currentTimeMillis()
+    return "QR-${email.hashCode()}-${entradaId ?: 0}-$timestamp"
+}
+```
+
+```kotlin Ticket Synchronization
+private suspend fun sincronizarEntradasDesdeApi(email: String) {
+    if (!NetworkUtils.isNetworkAvailable(context())) {
+        mensajeOperacion.value = "Sin conexión a internet"
+        return
+    }
+    try {
+        val repo = ComprasRepository()
+        val response = withContext(Dispatchers.IO) { repo.obtenerCompras() }
+        
+        if (response.isSuccessful) {
+            val todas = response.body() ?: emptyList()
+            val comprasUsuario = todas.filter { it.usuario.email.equals(email, true) }
+            val ticketsUsuarioActual = comprasUsuario.flatMap { it.compraEntradas ?: emptyList() }
+            
+            // Save to local DataStore
+            dataStore.saveEntradas(email, ticketsUsuarioActual.mapNotNull { it.entrada })
+            
+            // Update UI state
+            ticketsUsuario.clear()
+            ticketsUsuario.addAll(ticketsUsuarioActual)
+            mensajeOperacion.value = "Entradas sincronizadas correctamente"
+        }
+    } catch (e: Exception) {
+        mensajeOperacion.value = "Error de red: ${e.localizedMessage}"
+    }
+}
+
+fun actualizarUsuario() {
+    viewModelScope.launch {
+        if (!NetworkUtils.isNetworkAvailable(context())) {
+            mensajeOperacion.value = "Sin conexion a internet"
+            return@launch
+        }
+        
+        isLoading.value = true
+        try {
+            ticketsUsuario.clear()
+            val email = authDataStore?.email?.firstOrNull()?.trim().orEmpty()
+            if (email.isBlank()) {
+                dataStore.clearEntradas("anonimo")
+                return@launch
+            }
+            sincronizarEntradasDesdeApi(email)
+        } finally {
+            isLoading.value = false
+        }
+    }
+}
+```
+
+```kotlin Ticket Validation
+fun marcarEntradaUsadaRemota(codigoQR: String) {
+    viewModelScope.launch {
+        if (!NetworkUtils.isNetworkAvailable(context())) {
+            mensajeOperacion.value = "Sin conexion a internet"
+            return@launch
+        }
+        
+        try {
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.apiEntradas.marcarEntradaUsada(codigoQR)
+            }
+            if (response.isSuccessful) {
+                val codigoLimpio = codigoQR.trim().uppercase()
+                val actualizados = ticketsUsuario.map {
+                    if (it.codigoQR?.uppercase() == codigoLimpio)
+                        it.copy(estado = "ocupada")
+                    else it
+                }
+                ticketsUsuario.clear()
+                ticketsUsuario.addAll(actualizados)
+                mensajeOperacion.value = response.body()?.get("mensaje") 
+                    ?: "Entrada validada correctamente"
+            } else {
+                mensajeOperacion.value = response.errorBody()?.string()
+                    ?: "Error al marcar la entrada como usada"
+            }
+        } catch (e: Exception) {
+            mensajeOperacion.value = "Error de red: ${e.localizedMessage}"
+        }
+    }
+}
+```
+</CodeGroup>
+
+### Usage in Screen
+
+```kotlin
+@Composable
+fun HomeScreen(
+    navController: NavController,
+    carritoViewModel: CarritoViewModel
+) {
+    // Add item to cart
+    EntradaCard(
+        entrada = entrada,
+        onAgregar = { carritoViewModel.agregar(it) }
+    )
+    
+    // Display cart count
+    if (carritoViewModel.carrito.isNotEmpty()) {
+        Button(onClick = { carritoViewModel.comprar() }) {
+            Text("Comprar (${carritoViewModel.carrito.size})")
+        }
+    }
+    
+    // Show operation message
+    if (carritoViewModel.mensajeOperacion.value.isNotEmpty()) {
+        Snackbar { Text(carritoViewModel.mensajeOperacion.value) }
+    }
+}
+```
+
+<Note>
+  **CarritoViewModel** uses `mutableStateListOf` instead of `StateFlow` for the cart, allowing direct list manipulation with automatic recomposition.
+</Note>
+
+## ProfileViewModel
+
+**Location**: `ui/viewmodel/ProfileViewModel.kt:16-79`
+
+**Purpose**: Manages user profile and image upload to Cloudinary.
+
+### Implementation
+
+<CodeGroup>
+```kotlin State Management
+class ProfileViewModel(application: Application) : AndroidViewModel(application) {
+    
+    private val dataStore = ProfileDataStore(application)
+    private val authRepository = AuthRepository()
+    
+    // Profile image URI (Cloudinary URL)
+    val imageUriState = mutableStateOf<String?>(null)
+    
+    init {
+        // Load saved image URI from DataStore
+        viewModelScope.launch {
+            dataStore.imageUri.collectLatest { uri ->
+                if (!uri.isNullOrBlank()) {
+                    imageUriState.value = uri
+                }
+            }
+        }
+    }
+}
+```
+
+```kotlin Image Operations
+fun subirImagen(usuarioId: Long, localUri: Uri) {
+    viewModelScope.launch {
+        val context = getApplication<Application>().applicationContext
+        if (!NetworkUtils.isNetworkAvailable(context)) return@launch
+        
+        try {
+            // Convert Uri to Multipart
+            val multipart = uriToMultipart(context, localUri, "file")
+            
+            // Upload to Cloudinary via API
+            val response = RetrofitInstance.api.subirImagenMultipart(
+                multipart,
+                usuarioId
+            )
+            
+            if (response.isSuccessful) {
+                val imageUrl = response.body()?.imageUrl ?: ""
+                dataStore.saveImageUri(imageUrl)
+                imageUriState.value = imageUrl
+            }
+        } catch (_: Exception) {
+            // Handle error
+        }
+    }
+}
+
+fun clearImage() {
+    viewModelScope.launch {
+        dataStore.clearImageUri()
+        imageUriState.value = null
+    }
+}
+
+fun sincronizarImagenDesdeApi(usuarioId: Long) {
+    viewModelScope.launch {
+        val context = getApplication<Application>().applicationContext
+        if (!NetworkUtils.isNetworkAvailable(context)) return@launch
+        
+        try {
+            val url = authRepository.getImagenPorUsuarioId(usuarioId)
+            if (url != null) {
+                dataStore.saveImageUri(url)
+                imageUriState.value = url
+            }
+        } catch (_: Exception) {
+            // Handle error
+        }
+    }
+}
+```
+</CodeGroup>
+
+### Usage in Screen
+
+```kotlin
+@Composable
+fun ProfileScreen(
+    profileViewModel: ProfileViewModel,
+    loginViewModel: LoginViewModel
+) {
+    val imageUri by profileViewModel.imageUriState
+    val user by loginViewModel.user.collectAsStateWithLifecycle()
+    
+    // Image picker
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let { profileViewModel.subirImagen(user?.id ?: 0L, it) }
+    }
+    
+    // Display profile image
+    if (imageUri != null) {
+        AsyncImage(
+            model = imageUri,
+            contentDescription = "Profile Image",
+            modifier = Modifier.size(120.dp).clip(CircleShape)
+        )
+    }
+    
+    // Upload button
+    Button(onClick = { launcher.launch("image/*") }) {
+        Text("Cambiar Foto")
+    }
+}
+```
+
+## State Management Patterns
+
+### StateFlow vs MutableState
+
+<CodeGroup>
+```kotlin StateFlow (Recommended)
+// For complex state or when collecting in ViewModels
+private val _uiState = MutableStateFlow(UiState())
+val uiState: StateFlow<UiState> = _uiState
+
+// Update with copy
+_uiState.update { it.copy(isLoading = true) }
+
+// Collect in composable
+val state by viewModel.uiState.collectAsStateWithLifecycle()
+```
+
+```kotlin MutableState (For Simple Values)
+// For simple values or lists
+val isLoading = mutableStateOf(false)
+val items = mutableStateListOf<Item>()
+
+// Update directly
+isLoading.value = true
+items.add(newItem)
+
+// Access in composable
+if (viewModel.isLoading.value) { /* ... */ }
+```
+</CodeGroup>
+
+### Update State Patterns
+
+<CodeGroup>
+```kotlin Using update {}
+// Thread-safe atomic updates
+_uiState.update { currentState ->
+    currentState.copy(
+        data = newData,
+        isLoading = false
+    )
+}
+```
+
+```kotlin Direct Assignment
+// Simple value update
+_isLoading.value = true
+_error.value = "Error message"
+```
+
+```kotlin List Mutations
+// With mutableStateListOf
+items.add(newItem)
+items.removeAt(index)
+items.clear()
+items.addAll(newItems)
+```
+</CodeGroup>
+
+## Coroutine Patterns
+
+### viewModelScope
+
+```kotlin
+// Automatically cancelled when ViewModel is cleared
+fun loadData() {
+    viewModelScope.launch {
+        // Coroutine code
+    }
+}
+```
+
+### withContext for IO Operations
+
+```kotlin
+viewModelScope.launch {
+    val data = withContext(Dispatchers.IO) {
+        // Network or database call
+        repository.fetchData()
+    }
+    // Back on Main thread
+    _uiState.update { it.copy(data = data) }
+}
+```
+
+### Error Handling
+
+```kotlin
+viewModelScope.launch {
+    _uiState.update { it.copy(isLoading = true) }
+    try {
+        val result = repository.fetchData()
+        _uiState.update { it.copy(data = result, isLoading = false) }
+    } catch (e: IOException) {
+        _uiState.update { it.copy(error = "Network error", isLoading = false) }
+    } catch (e: Exception) {
+        _uiState.update { it.copy(error = e.message, isLoading = false) }
+    }
+}
+```
+
+## Testing ViewModels
+
+### Unit Test Example
+
+```kotlin
+class LoginViewModelTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+    
+    private lateinit var viewModel: LoginViewModel
+    private lateinit var mockRepository: AuthRepository
+    
+    @Before
+    fun setup() {
+        mockRepository = mock()
+        viewModel = LoginViewModel(
+            application = mock(),
+            authRepository = mockRepository,
+            authDataStore = mock()
+        )
+    }
+    
+    @Test
+    fun `login with valid credentials updates user state`() = runTest {
+        // Arrange
+        val expectedUser = Usuario(email = "test@example.com", rol = Rol(id = 2, nombre = "USUARIO"))
+        whenever(mockRepository.login(any(), any())).thenReturn(expectedUser)
+        
+        // Act
+        viewModel.onEmailChange("test@example.com")
+        viewModel.onPasswordChange("password")
+        viewModel.login()
+        
+        // Assert
+        advanceUntilIdle()
+        assertNotNull(viewModel.user.value)
+        assertEquals("test@example.com", viewModel.user.value?.email)
+    }
+}
+```
+
+## Best Practices
+
+<Note>
+  **Expose Immutable State**: Use private `MutableStateFlow` and public `StateFlow`.
+</Note>
+
+<Note>
+  **Use viewModelScope**: All coroutines should use `viewModelScope` for automatic cancellation.
+</Note>
+
+<Note>
+  **Single Responsibility**: Each ViewModel should manage state for one screen or feature.
+</Note>
+
+<Note>
+  **Update State Atomically**: Use `update {}` for thread-safe state modifications.
+</Note>
+
+<Warning>
+  **Don't Hold Context References**: Use `AndroidViewModel` for application context only.
+</Warning>
+
+<Warning>
+  **Avoid Side Effects in Init**: Don't trigger network calls in `init {}`. Let the screen trigger them.
+</Warning>
+
+<Warning>
+  **Don't Pass ViewModels to Other ViewModels**: Use repositories to share data instead.
+</Warning>
+
+## Common Patterns Summary
+
+| Pattern | Use Case | Example |
+|---------|----------|----------|
+| `StateFlow` | Complex state objects | `MutableStateFlow(UiState())` |
+| `mutableStateOf` | Simple values | `mutableStateOf(false)` |
+| `mutableStateListOf` | Observable lists | `mutableStateListOf<Item>()` |
+| `viewModelScope` | Coroutines | `viewModelScope.launch { }` |
+| `withContext(IO)` | Background work | `withContext(Dispatchers.IO) { }` |
+| `update {}` | Atomic state updates | `_state.update { it.copy(...) }` |
+| `collectAsStateWithLifecycle` | Collect in composables | `val state by viewModel.state.collectAsStateWithLifecycle()` |
+
+## Next Steps
+
+- Learn about [DataStores](/development/components/data-stores) for persistence
+- Explore [Screens](/development/components/screens) that use ViewModels
+- Read [Testing Guide](/development/testing) for ViewModel testing

@@ -1,0 +1,632 @@
+---
+title: 'Screens'
+description: 'Documentation for RegistroX screen composables and UI components'
+---
+
+## Overview
+
+RegistroX screens are built entirely with **Jetpack Compose**. Each screen is a composable function that represents a full-page UI. Screens follow a consistent pattern of state management, navigation integration, and UI composition.
+
+## Screen Architecture
+
+All screens follow this pattern:
+
+```kotlin
+@Composable
+fun MyScreen(
+    navController: NavController,
+    viewModel: MyViewModel
+) {
+    // 1. Collect state from ViewModel
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    
+    // 2. Handle side effects (navigation, etc.)
+    LaunchedEffect(key1 = condition) {
+        // Side effects
+    }
+    
+    // 3. Render UI
+    Scaffold { padding ->
+        Column(modifier = Modifier.padding(padding)) {
+            // UI components
+        }
+    }
+}
+```
+
+## Core Screens
+
+RegistroX includes the following main screens:
+
+### Authentication Screens
+
+<CardGroup cols={2}>
+  <Card title="LoginScreen" icon="right-to-bracket">
+    User authentication with email/password
+  </Card>
+  <Card title="RegisterScreen" icon="user-plus">
+    New user registration
+  </Card>
+  <Card title="OtpScreen" icon="key">
+    One-time password verification
+  </Card>
+</CardGroup>
+
+### Main App Screens
+
+<CardGroup cols={2}>
+  <Card title="HomeScreen" icon="house">
+    Browse and purchase event tickets
+  </Card>
+  <Card title="EntradaScreen" icon="ticket">
+    View purchased tickets
+  </Card>
+  <Card title="ProfileScreen" icon="user">
+    User profile and settings
+  </Card>
+  <Card title="ComprasScreen" icon="shopping-cart">
+    Purchase history
+  </Card>
+</CardGroup>
+
+### Detail Screens
+
+<CardGroup cols={2}>
+  <Card title="DetalleEntradaScreen" icon="circle-info">
+    Ticket details and QR code
+  </Card>
+</CardGroup>
+
+### Worker Screens
+
+<CardGroup cols={2}>
+  <Card title="HomeTrabajadorScreen" icon="briefcase">
+    Worker dashboard
+  </Card>
+  <Card title="ScannerScreen" icon="qrcode">
+    QR code scanner for ticket validation
+  </Card>
+</CardGroup>
+
+## Screen Details
+
+### LoginScreen
+
+**Location**: `ui/screens/LoginScreen.kt:22-101`
+
+**Purpose**: Authenticates users with email and password.
+
+<CodeGroup>
+```kotlin Implementation
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LoginScreen(navController: NavController, viewModel: LoginViewModel) {
+    val user by viewModel.user.collectAsStateWithLifecycle()
+    val formState by viewModel.formState.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    
+    // Navigate to OTP screen after successful login
+    LaunchedEffect(user) {
+        if (user != null && viewModel.justLoggedIn) {
+            navController.navigate(Routes.OTP) {
+                popUpTo(Routes.LOGIN) { inclusive = true }
+            }
+            viewModel.justLoggedIn = false
+        }
+    }
+    
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        InternetGuard {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Bienvenido a RegistroX", style = MaterialTheme.typography.headlineSmall)
+                
+                OutlinedTextField(
+                    value = formState.email,
+                    onValueChange = { viewModel.onEmailChange(it) },
+                    label = { Text("Correo") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                
+                OutlinedTextField(
+                    value = formState.password,
+                    onValueChange = { viewModel.onPasswordChange(it) },
+                    label = { Text("Contraseña") },
+                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                
+                Button(
+                    onClick = { viewModel.login() },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isLoading
+                ) {
+                    Text("Iniciar sesión")
+                }
+            }
+        }
+    }
+}
+```
+
+```kotlin Usage
+// In NavGraph.kt
+composable(Routes.LOGIN) {
+    LoginScreen(
+        navController = navController,
+        viewModel = loginViewModel
+    )
+}
+```
+</CodeGroup>
+
+**Key Features**:
+- Email and password input fields
+- Password visibility toggle
+- Form validation with error display
+- Loading state with spinner
+- Navigation to registration
+- Network connectivity guard
+
+**State Management**:
+```kotlin
+data class LoginFormState(
+    val email: String = "",
+    val password: String = "",
+    val emailError: String? = null,
+    val passwordError: String? = null,
+    val loginError: String = "",
+    val isValid: Boolean = false
+)
+```
+
+### HomeScreen
+
+**Location**: `ui/screens/HomeScreen.kt:24-139`
+
+**Purpose**: Main screen displaying available event tickets with search and purchase functionality.
+
+<CodeGroup>
+```kotlin Key Features
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    navController: NavController,
+    carritoViewModel: CarritoViewModel,
+    viewModel: EntradasApiViewModel = EntradasApiViewModel()
+) {
+    var searchText by remember { mutableStateOf("") }
+    val entradas by viewModel.entradas.collectAsStateWithLifecycle()
+    val mensaje by viewModel.mensaje.collectAsStateWithLifecycle()
+    
+    Scaffold { padding ->
+        InternetGuard {
+            Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+                // Search field
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    placeholder = { Text("Buscar entradas...") },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                )
+                
+                // Filtered list
+                val entradasFiltradas = remember(entradas, searchText) {
+                    if (searchText.isBlank()) entradas
+                    else entradas.filter {
+                        it.titulo.contains(searchText, ignoreCase = true)
+                    }
+                }
+                
+                // Lazy column of entries
+                LazyColumn(modifier = Modifier.weight(1f)) {
+                    items(entradasFiltradas) { entrada ->
+                        EntradaCard(
+                            entrada = entrada,
+                            onAgregar = { carritoViewModel.agregar(it) }
+                        )
+                    }
+                }
+                
+                // Cart actions (shown when cart has items)
+                if (carritoViewModel.carrito.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                carritoViewModel.comprar()
+                                navController.navigate(Routes.ENTRADAS)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Comprar (${carritoViewModel.carrito.size})")
+                        }
+                        
+                        Button(
+                            onClick = { carritoViewModel.limpiar() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Eliminar")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+```
+</CodeGroup>
+
+**Key Features**:
+- Real-time search/filter functionality
+- Lazy loading list of tickets
+- Add to cart functionality
+- Cart summary with purchase action
+- Empty state handling
+- Network connectivity guard
+
+**UI Components Used**:
+- `EntradaCard`: Displays individual ticket
+- `InternetGuard`: Handles offline state
+- `LazyColumn`: Efficient list rendering
+
+### ProfileScreen
+
+**Location**: `ui/screens/ProfileScreen.kt`
+
+**Purpose**: User profile management with image upload.
+
+**Key Features**:
+- Display user information (email, role)
+- Profile image upload to Cloudinary
+- Image selection from gallery
+- Profile image display with Coil
+- Logout functionality
+
+**Image Handling**:
+```kotlin
+val imagePickerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.GetContent()
+) { uri: Uri? ->
+    uri?.let {
+        profileViewModel.subirImagen(userId, it)
+    }
+}
+
+Button(onClick = { imagePickerLauncher.launch("image/*") }) {
+    Text("Cambiar Foto")
+}
+```
+
+### ScannerScreen
+
+**Location**: `ui/screens/ScannerScreen.kt`
+
+**Purpose**: QR code scanner for workers to validate tickets.
+
+**Key Features**:
+- Camera-based QR scanning using ZXing
+- Real-time QR detection
+- Ticket validation API call
+- Success/error feedback
+- Vibration on scan (optional)
+
+**QR Scanner Integration**:
+```kotlin
+val scannerLauncher = rememberLauncherForActivityResult(
+    contract = ScanContract()
+) { result: ScanIntentResult ->
+    if (result.contents != null) {
+        val qrCode = result.contents
+        scannerViewModel.validateTicket(qrCode)
+    }
+}
+```
+
+## Screen Components
+
+### InternetGuard
+
+**Location**: `ui/components/Net/InternetGuard.kt`
+
+**Purpose**: Wraps screens to show "No Internet" overlay when offline.
+
+```kotlin
+@Composable
+fun InternetGuard(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val isConnected = remember {
+        mutableStateOf(NetworkUtils.isNetworkAvailable(context))
+    }
+    
+    Box {
+        content()
+        
+        if (!isConnected.value) {
+            NoInternetOverlay(
+                onRetry = { isConnected.value = NetworkUtils.isNetworkAvailable(context) }
+            )
+        }
+    }
+}
+```
+
+<Note>
+  **InternetGuard** automatically detects network changes and shows/hides the overlay.
+</Note>
+
+### EntradaCard
+
+**Location**: `ui/components/cards/EntradaCard.kt`
+
+**Purpose**: Displays a single ticket with details and "Add to Cart" button.
+
+```kotlin
+@Composable
+fun EntradaCard(
+    entrada: Entrada,
+    onAgregar: (Entrada) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(entrada.titulo, style = MaterialTheme.typography.titleMedium)
+            Text(entrada.lugar, style = MaterialTheme.typography.bodyMedium)
+            Text("$${entrada.precio}", style = MaterialTheme.typography.bodyLarge)
+            
+            Button(
+                onClick = { onAgregar(entrada.copy(cantidad = 1)) },
+                enabled = entrada.estado == "disponible"
+            ) {
+                Text("Agregar al Carrito")
+            }
+        }
+    }
+}
+```
+
+### BottomBar
+
+**Location**: `ui/components/bottombar/BottomBar.kt`
+
+**Purpose**: Navigation bar with role-based item visibility.
+
+```kotlin
+@Composable
+fun BottomBar(
+    navController: NavController,
+    items: List<BottomNavItem>,
+    userRole: Role,
+    modifier: Modifier = Modifier
+) {
+    NavigationBar(modifier = modifier) {
+        val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
+        
+        items.forEach { item ->
+            NavigationBarItem(
+                selected = currentRoute == item.route,
+                onClick = {
+                    navController.navigate(item.route) {
+                        popUpTo(navController.graph.startDestinationId)
+                        launchSingleTop = true
+                    }
+                },
+                icon = { Icon(item.icon, contentDescription = item.label) },
+                label = { Text(item.label) }
+            )
+        }
+    }
+}
+```
+
+**Bottom Navigation Items** (from `navigation/BottomNavItem.kt`):
+```kotlin
+sealed class BottomNavItem(
+    val route: String,
+    val icon: ImageVector,
+    val label: String
+) {
+    object Home : BottomNavItem(Routes.HOME, Icons.Default.Home, "Inicio")
+    object QR : BottomNavItem(Routes.ENTRADAS, Icons.Default.QrCode, "Mis QR")
+    object Profile : BottomNavItem(Routes.PROFILE, Icons.Default.Person, "Perfil")
+    object Scan : BottomNavItem(Routes.TRABAJADOR, Icons.Default.QrCodeScanner, "Escanear")
+}
+```
+
+## Navigation Integration
+
+### NavGraph Setup
+
+**Location**: `navigation/NavGraph.kt`
+
+The navigation graph defines all routes and connects screens:
+
+```kotlin
+@Composable
+fun NavGraph(
+    navController: NavHostController,
+    carritoViewModel: CarritoViewModel,
+    loginViewModel: LoginViewModel,
+    // ... other ViewModels
+    modifier: Modifier = Modifier
+) {
+    NavHost(
+        navController = navController,
+        startDestination = Routes.LOGIN,
+        modifier = modifier
+    ) {
+        composable(Routes.LOGIN) {
+            LoginScreen(navController, loginViewModel)
+        }
+        
+        composable(Routes.HOME) {
+            HomeScreen(navController, carritoViewModel, entradasApiViewModel)
+        }
+        
+        composable(Routes.PROFILE) {
+            ProfileScreen(navController, loginViewModel, profileViewModel)
+        }
+        
+        composable(
+            route = Routes.DETALLE,
+            arguments = listOf(navArgument("entradaId") { type = NavType.LongType })
+        ) { backStackEntry ->
+            val entradaId = backStackEntry.arguments?.getLong("entradaId")
+            DetalleEntradaScreen(navController, entradaId)
+        }
+        
+        // ... other routes
+    }
+}
+```
+
+### Navigation Patterns
+
+<CodeGroup>
+```kotlin Simple Navigation
+// Navigate to a route
+navController.navigate(Routes.HOME)
+```
+
+```kotlin Navigation with Pop
+// Navigate and clear back stack
+navController.navigate(Routes.HOME) {
+    popUpTo(Routes.LOGIN) { inclusive = true }
+}
+```
+
+```kotlin Navigation with Arguments
+// Navigate with parameters
+navController.navigate("detalle/$entradaId")
+
+// Receive parameters
+val entradaId = backStackEntry.arguments?.getLong("entradaId")
+```
+
+```kotlin Bottom Nav Navigation
+// Navigate with state preservation
+navController.navigate(Routes.ENTRADAS) {
+    popUpTo(Routes.HOME) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+```
+</CodeGroup>
+
+## State Management Patterns
+
+### Collecting State
+
+```kotlin
+// In a Screen composable
+val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+val error by viewModel.error.collectAsStateWithLifecycle()
+```
+
+<Note>
+  Use `collectAsStateWithLifecycle()` instead of `collectAsState()` for proper lifecycle handling.
+</Note>
+
+### Side Effects
+
+```kotlin
+// Navigation side effect
+LaunchedEffect(user) {
+    if (user != null) {
+        navController.navigate(Routes.HOME)
+    }
+}
+
+// One-time data loading
+LaunchedEffect(Unit) {
+    viewModel.loadData()
+}
+
+// Refresh on return to screen
+val lifecycleOwner = LocalLifecycleOwner.current
+DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+            viewModel.refreshData()
+        }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+        lifecycleOwner.lifecycle.removeObserver(observer)
+    }
+}
+```
+
+## Best Practices
+
+<Note>
+  **Hoist State**: Keep composables stateless by hoisting state to ViewModels.
+</Note>
+
+<Note>
+  **Use Scaffold**: Wrap screens in `Scaffold` for consistent layout with top/bottom bars.
+</Note>
+
+<Note>
+  **Handle Loading States**: Always show loading indicators during async operations.
+</Note>
+
+<Note>
+  **Error Handling**: Display user-friendly error messages.
+</Note>
+
+<Warning>
+  **Avoid Heavy Logic in Composables**: Keep business logic in ViewModels, not in composables.
+</Warning>
+
+<Warning>
+  **Don't Forget Lifecycle**: Use `collectAsStateWithLifecycle()` to prevent memory leaks.
+</Warning>
+
+## Testing Screens
+
+See [Testing Guide](/development/testing) for comprehensive screen testing examples.
+
+Quick example:
+
+```kotlin
+class HomeScreenTest {
+    @get:Rule
+    val composeTestRule = createComposeRule()
+    
+    @Test
+    fun homeScreen_displaysTickets() {
+        val testData = listOf(
+            Entrada(id = 1L, titulo = "Concert", estado = "disponible")
+        )
+        
+        composeTestRule.setContent {
+            HomeScreenTestable(
+                entradas = testData,
+                carrito = emptyList(),
+                onAgregar = {},
+                onComprar = {}
+            )
+        }
+        
+        composeTestRule.onNodeWithText("Concert").assertIsDisplayed()
+    }
+}
+```
+
+## Next Steps
+
+- Learn about [ViewModels](/development/components/viewmodels) for state management
+- Understand [DataStores](/development/components/data-stores) for persistence
+- Explore [Testing](/development/testing) for UI testing

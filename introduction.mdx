@@ -1,0 +1,190 @@
+---
+title: "Introduction to RegistroX"
+description: "Welcome to RegistroX - A modern event ticketing platform for Android built with Kotlin and Jetpack Compose"
+---
+
+## What is RegistroX?
+
+RegistroX is a comprehensive event ticketing platform designed for Android devices that streamlines the entire event management lifecycle. From browsing and purchasing tickets to validation and entry control, RegistroX provides an intuitive mobile experience for both customers and event staff.
+
+<CardGroup cols={2}>
+  <Card title="For Customers" icon="ticket" color="#94cb04">
+    Browse events, purchase tickets, and manage your digital ticket collection with QR codes
+  </Card>
+  <Card title="For Workers" icon="qrcode" color="#545454">
+    Scan and validate tickets in real-time with role-based access and event management tools
+  </Card>
+</CardGroup>
+
+## Key Features
+
+<Steps>
+  <Step title="Secure Authentication">
+    Email-based authentication with OTP verification ensures secure access to user accounts. Role detection automatically assigns permissions based on email domain.
+    
+    ```kotlin
+    // Role-based authentication from AuthRepository.kt:14-17
+    val rol = if (email.endsWith("@registrox.cl"))
+        Rol(id = 1, nombre = "TRABAJADOR")
+    else
+        Rol(id = 2, nombre = "USUARIO")
+    ```
+  </Step>
+  
+  <Step title="Event Discovery & Ticketing">
+    Browse available events, view detailed information, and add tickets to your shopping cart. Seamless checkout process with real-time inventory management.
+  </Step>
+  
+  <Step title="Digital Ticket Management">
+    All purchased tickets are stored locally with DataStore and synced with the cloud. Each ticket includes a unique QR code for validation at events.
+  </Step>
+  
+  <Step title="QR Code Validation">
+    Workers can scan ticket QR codes using the integrated ZXing scanner to validate entry and prevent duplicate admissions.
+  </Step>
+</Steps>
+
+## Architecture Overview
+
+RegistroX is built with modern Android development practices and follows the MVVM architecture pattern:
+
+<CardGroup cols={2}>
+  <Card title="Jetpack Compose UI" icon="mobile">
+    Fully declarative UI built with Material 3 design system
+  </Card>
+  <Card title="Kotlin Coroutines" icon="rotate">
+    Asynchronous operations for network calls and data persistence
+  </Card>
+  <Card title="Retrofit + OkHttp" icon="cloud">
+    RESTful API integration with automatic request logging
+  </Card>
+  <Card title="DataStore" icon="database">
+    Efficient local caching for authentication tokens and ticket data
+  </Card>
+</CardGroup>
+
+### Tech Stack
+
+| Component | Technology |
+|-----------|-----------|
+| **Language** | Kotlin |
+| **UI Framework** | Jetpack Compose with Material 3 |
+| **Architecture** | MVVM (Model-View-ViewModel) |
+| **Networking** | Retrofit 2.9.0 + OkHttp 4.11.0 |
+| **Image Loading** | Coil 2.6.0 |
+| **QR Code** | ZXing Android Embedded 4.3.0 |
+| **Local Storage** | DataStore Preferences 1.1.1 |
+| **Navigation** | Navigation Compose 2.7.5 |
+
+## Role-Based Experience
+
+<Tabs>
+  <Tab title="Customer Flow">
+    1. **Register/Login** - Create account with email authentication
+    2. **Browse Events** - Explore available events with detailed information
+    3. **Add to Cart** - Select tickets and manage shopping cart
+    4. **Purchase** - Complete checkout and receive digital tickets
+    5. **My Tickets** - View QR codes and manage ticket collection
+  </Tab>
+  
+  <Tab title="Worker Flow">
+    1. **Login** - Access with @registrox.cl email domain
+    2. **Scanner Dashboard** - View event validation controls
+    3. **Scan QR Codes** - Validate ticket authenticity
+    4. **Entry Management** - Track admissions and prevent duplicates
+    5. **Event Monitoring** - Real-time validation statistics
+  </Tab>
+</Tabs>
+
+<Note>
+Worker accounts are automatically identified by the **@registrox.cl** email domain during registration. This enables role-based UI and functionality throughout the app.
+</Note>
+
+## API Integration
+
+RegistroX connects to a cloud-based REST API for real-time data synchronization:
+
+```kotlin
+// RetrofitInstance.kt:10
+private const val BASE_URL = "https://api-rest-registrox.onrender.com/"
+```
+
+The API handles:
+- User authentication and registration
+- Event and ticket inventory management
+- Purchase transactions and order history
+- Profile and image management
+
+<Info>
+The app uses OkHttp's `HttpLoggingInterceptor` in development builds to log all network requests and responses for debugging.
+</Info>
+
+## Permissions & Requirements
+
+RegistroX requires several Android permissions for full functionality:
+
+```kotlin
+// MainActivity.kt:37-49
+private val permisosNecesarios: Array<String> by lazy {
+    val permisos = mutableListOf(
+        Manifest.permission.CAMERA,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    )
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        permisos.add(Manifest.permission.READ_MEDIA_IMAGES)
+    } else {
+        permisos.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+
+    permisos.toTypedArray()
+}
+```
+
+| Permission | Purpose |
+|------------|---------|
+| **CAMERA** | QR code scanning for ticket validation |
+| **INTERNET** | API communication and data synchronization |
+| **ACCESS_FINE_LOCATION** | Location-based event recommendations |
+| **READ_MEDIA_IMAGES** | Profile picture selection (Android 13+) |
+
+## Navigation Structure
+
+The app uses Jetpack Navigation Compose with the following primary routes:
+
+```kotlin
+// Routes.kt:3-15
+object Routes {
+    const val OTP = "otp"
+    const val LOGIN = "login"
+    const val HOME = "home"
+    const val ENTRADAS = "entradas"
+    const val REGISTER = "register"
+    const val PROFILE = "profile"
+    const val DETALLE = "detalle/{entradaId}"
+    const val TRABAJADOR = "trabajador"
+    const val COMPRAS = "compras"
+}
+```
+
+<Warning>
+The app is locked to **portrait orientation** to ensure consistent QR code scanning and optimal mobile UX. This is enforced in the AndroidManifest.xml configuration.
+</Warning>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Get RegistroX up and running in minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Complete setup instructions and requirements
+  </Card>
+  <Card title="Architecture" icon="diagram-project" href="/architecture/overview">
+    Deep dive into app structure and design patterns
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Explore the REST API endpoints and data models
+  </Card>
+</CardGroup>

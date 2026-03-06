@@ -1,0 +1,313 @@
+---
+title: 'Authentication System'
+description: 'Learn how RegistroX implements OTP-based authentication with role-based access control'
+---
+
+## Overview
+
+RegistroX implements a two-factor authentication system using email/password credentials followed by OTP (One-Time Password) verification. The system supports role-based access control with two user types: USUARIO (regular user) and TRABAJADOR (worker).
+
+## Authentication Flow
+
+<Steps>
+  <Step title="Login Screen">
+    Users enter their email and password credentials on the login screen.
+    
+    ```kotlin LoginScreen.kt
+    @Composable
+    fun LoginScreen(navController: NavController, viewModel: LoginViewModel) {
+        val user by viewModel.user.collectAsStateWithLifecycle()
+        val formState by viewModel.formState.collectAsStateWithLifecycle()
+        val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+
+        LaunchedEffect(user) {
+            if (user != null && viewModel.justLoggedIn) {
+                navController.navigate(Routes.OTP) {
+                    popUpTo(Routes.LOGIN) { inclusive = true }
+                }
+                viewModel.justLoggedIn = false
+            }
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="Credential Verification">
+    The LoginViewModel validates credentials against the backend API.
+    
+    ```kotlin LoginViewModel.kt
+    fun login() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            delay(800)
+
+            try {
+                val email = _formState.value.email.trim()
+                val password = _formState.value.password
+
+                val usuarioAPI = authRepository.login(email, password)
+
+                if (usuarioAPI != null) {
+                    val roleEnum = 
+                        if (usuarioAPI.rol.id?.toInt() == 1) Role.TRABAJADOR else Role.USUARIO
+
+                    justLoggedIn = true
+
+                    _user.value = User(
+                        id = usuarioAPI.id ?: 0L,
+                        email = usuarioAPI.email,
+                        role = roleEnum
+                    )
+
+                    authDataStore.saveUser(usuarioAPI.email, roleEnum.name)
+                } else {
+                    _formState.update { it.copy(loginError = "Credenciales incorrectas") }
+                }
+            } catch (e: Exception) {
+                _formState.update { it.copy(loginError = "Error: ${e.localizedMessage}") }
+            }
+
+            _isLoading.value = false
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="OTP Generation">
+    After successful login, users are redirected to the OTP screen where they must request and verify a 4-digit code.
+    
+    ```kotlin OtpScreen.kt
+    fun generateOtp(): String = (1000..9999).random().toString()
+
+    fun sendOtpNotification(context: Context, code: String) {
+        val channelId = "otp_channel"
+        val manager = NotificationManagerCompat.from(context)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    channelId,
+                    "OTP Notifications",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
+
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setContentTitle("OTP Code")
+            .setContentText("Tu codigo es: $code")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+
+        if (granted) manager.notify(1, notification)
+    }
+    ```
+  </Step>
+
+  <Step title="OTP Verification">
+    Users enter the 4-digit code and the system verifies it before granting access.
+    
+    ```kotlin OtpScreen.kt
+    Button(
+        onClick = {
+            if (inputCode == otpCode && otpCode.isNotEmpty()) {
+                errorText = ""
+                viewModel.justLoggedIn = false
+                onOtpVerified()
+            } else {
+                errorText = "Código incorrecto"
+            }
+        }
+    ) {
+        Text("VERIFICAR")
+    }
+    ```
+  </Step>
+</Steps>
+
+## OTP Input Component
+
+The app features a custom 4-digit OTP input field with visual feedback:
+
+```kotlin OtpScreen.kt
+@Composable
+fun OtpInputField(code: String, onCodeChange: (String) -> Unit) {
+    val focusRequester = remember { FocusRequester() }
+
+    TextField(
+        value = code,
+        onValueChange = { value ->
+            if (value.length <= 4 && value.all { it.isDigit() }) {
+                onCodeChange(value)
+            }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier
+            .focusRequester(focusRequester)
+            .fillMaxWidth()
+            .height(1.dp)
+    )
+
+    val chars = List(4) { i -> code.getOrNull(i)?.toString() ?: "" }
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.clickable { focusRequester.requestFocus() }
+    ) {
+        chars.forEach { digit ->
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(56.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = digit,
+                        fontSize = 20.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+```
+
+<Note>
+The OTP input field uses a hidden TextField for keyboard input and displays 4 separate boxes for visual feedback.
+</Note>
+
+## Authentication Repository
+
+The AuthRepository handles API communication for login and registration:
+
+```kotlin AuthRepository.kt
+suspend fun login(email: String, password: String): Usuario? {
+    return try {
+        val response = withContext(Dispatchers.IO) {
+            RetrofitInstance.api.getUsuarios()
+        }
+
+        if (response.isSuccessful) {
+            val usuarios = response.body() ?: emptyList()
+            val usuario = usuarios.find { it.email.equals(email, ignoreCase = true) }
+
+            if (usuario != null) {
+                Log.d("API_LOGIN", "Usuario encontrado: ${usuario.email} (Rol: ${usuario.rol.nombre})")
+                usuario
+            } else {
+                Log.e("API_LOGIN", "Usuario no encontrado con email: $email")
+                null
+            }
+        } else {
+            Log.e("API_LOGIN", "Error HTTP ${response.code()} ${response.message()}")
+            null
+        }
+    } catch (e: Exception) {
+        Log.e("API_LOGIN", "Error de red: ${e.localizedMessage}")
+        null
+    }
+}
+```
+
+## Session Persistence
+
+User sessions are persisted using DataStore:
+
+```kotlin LoginViewModel.kt
+init {
+    viewModelScope.launch {
+        val email = authDataStore.email.first() ?: ""
+        val role = authDataStore.role.first() ?: ""
+
+        if (email.isNotBlank() && role.isNotBlank()) {
+            _user.value = User(
+                id = 0L,
+                email = email,
+                role = if (role == "TRABAJADOR") Role.TRABAJADOR else Role.USUARIO
+            )
+        }
+    }
+}
+```
+
+## Security Features
+
+<CardGroup cols={2}>
+  <Card title="Password Visibility Toggle" icon="eye">
+    Users can toggle password visibility during login with a trailing icon button.
+  </Card>
+  
+  <Card title="OTP Notifications" icon="bell">
+    OTP codes are delivered via push notifications with proper permission handling for Android 13+.
+  </Card>
+  
+  <Card title="Session Management" icon="clock">
+    User sessions are stored locally and automatically restored on app restart.
+  </Card>
+  
+  <Card title="Role-Based Access" icon="shield">
+    User roles determine available features and navigation options.
+  </Card>
+</CardGroup>
+
+## Logout Flow
+
+```kotlin LoginViewModel.kt
+fun logout() {
+    viewModelScope.launch {
+        authDataStore.saveUser("", "")
+        _user.value = null
+        justLoggedIn = false
+        _formState.value = LoginFormState()
+    }
+}
+```
+
+<Warning>
+The OTP system generates a new random code each time the user requests one. Previous codes are immediately invalidated.
+</Warning>
+
+## Internet Guard
+
+All authentication screens are wrapped in an `InternetGuard` component that monitors network connectivity:
+
+```kotlin LoginScreen.kt
+InternetGuard {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Login form fields
+    }
+}
+```
+
+<Info>
+Authentication requires an active internet connection. The app will display a network error overlay if connectivity is lost.
+</Info>
+
+## Best Practices
+
+1. **Always check network availability** before attempting login or OTP operations
+2. **Handle permission requests** properly for Android 13+ notification permissions
+3. **Clear sensitive data** from memory after logout
+4. **Use StateFlow** for reactive UI updates based on authentication state
+5. **Implement proper error handling** with user-friendly error messages
+
+## Related Documentation
+
+- [User Roles](/features/user-roles) - Learn about role-based access control
+- [API Integration](/api/authentication) - Authentication API endpoints
+- [Security Best Practices](/security/overview) - Security guidelines for authentication

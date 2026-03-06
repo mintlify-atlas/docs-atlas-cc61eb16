@@ -1,80 +1,279 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get RegistroX up and running in under 10 minutes"
 ---
 
-## Get started in three steps
+This quickstart guide will walk you through setting up RegistroX, running the app, and exploring its core features.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before you begin, ensure you have:
+
+- **Android Studio** Ladybug (2024.2.1) or newer
+- **JDK 11** or higher
+- **Android SDK** with API levels 24-36
+- A physical Android device or emulator
+- **Git** for cloning the repository
+
+<Info>
+If you haven't installed these yet, check out the [Installation Guide](/installation) for detailed setup instructions.
+</Info>
+
+## Clone the Repository
+
+<Steps>
+  <Step title="Clone RegistroX">
+    Open your terminal and clone the repository:
+
+    ```bash
+    git clone https://github.com/eduardo-fernandezC/RegistroX-Proyecto-.git
+    cd RegistroX-Proyecto-
+    ```
+  </Step>
+
+  <Step title="Open in Android Studio">
+    1. Launch **Android Studio**
+    2. Click **File > Open**
+    3. Navigate to the cloned `RegistroX-Proyecto-` directory
+    4. Click **OK** to open the project
+    
+    Android Studio will automatically:
+    - Sync Gradle dependencies
+    - Download required SDK components
+    - Configure the build environment
+  </Step>
+</Steps>
+
+## Configure the Project
+
+<Steps>
+  <Step title="Wait for Gradle Sync">
+    Let Gradle sync complete. This may take a few minutes on first run as it downloads all dependencies:
+    
+    - Jetpack Compose BOM
+    - Retrofit 2.9.0
+    - DataStore Preferences 1.1.1
+    - ZXing QR code library 4.3.0
+    - Coil image loading 2.6.0
+  </Step>
+
+  <Step title="Check API Configuration">
+    The app connects to a backend API. Verify the base URL in `RetrofitInstance.kt`:
+
+    ```kotlin RetrofitInstance.kt
+    private const val BASE_URL = "https://your-api-url.com/"
+    ```
+
+    <Warning>
+    Update `BASE_URL` to point to your RegistroX backend server. The app requires a running backend to function properly.
+    </Warning>
+  </Step>
+</Steps>
+
+## Run the App
+
+<Steps>
+  <Step title="Select a Device">
+    Choose your target device from the device dropdown in the toolbar:
+    
+    - **Physical Device**: Better for testing camera and QR scanning
+    - **Emulator**: Pixel 5 API 34 or higher recommended
+    
+    <Info>
+    For QR code scanning features, a physical device with a camera is strongly recommended.
+    </Info>
+  </Step>
+
+  <Step title="Build and Run">
+    Click the green **Run** button (▶️) or press:
+    - **Windows/Linux**: `Shift + F10`
+    - **macOS**: `Ctrl + R`
+    
+    The app will:
+    1. Compile the Kotlin source code
+    2. Package the APK
+    3. Install on your device/emulator
+    4. Launch automatically
+  </Step>
+</Steps>
+
+## First-Time Setup
+
+When the app launches, you'll see the login screen.
+
+### Create a Customer Account
+
+<Steps>
+  <Step title="Navigate to Register">
+    On the login screen, tap **¿No tienes cuenta? Regístrate** to create a new account.
+  </Step>
+
+  <Step title="Fill Registration Form">
+    Enter your details:
+    
+    - **Email**: Use any email (e.g., `customer@example.com`)
+    - **Password**: Minimum 6 characters
+    - **Confirm Password**: Must match password
+    
+    <Note>
+    Accounts with emails ending in `@registrox.cl` automatically get **worker** role. All other emails get **customer** role.
+    </Note>
+  </Step>
+
+  <Step title="Verify with OTP">
+    After registering, you'll be redirected to the OTP verification screen:
+    
+    1. Check the notification drawer for the 6-digit code
+    2. Enter the OTP code
+    3. Tap **Verificar**
+    
+    <Info>
+    OTP codes are sent via push notifications and expire after a short time.
+    </Info>
+  </Step>
+</Steps>
+
+### Explore as a Customer
+
+Once logged in, you can:
+
+1. **Browse Events**: View available tickets on the home screen
+2. **Search**: Use the search bar to filter events by name
+3. **Add to Cart**: Tap the **+** button on any ticket card
+4. **Purchase**: Tap **Comprar** to complete your purchase
+5. **View Tickets**: Navigate to the QR tab to see your purchased tickets
+
+### Test Worker Features
+
+To test worker functionality:
+
+<Steps>
+  <Step title="Create Worker Account">
+    Register a new account with an email ending in `@registrox.cl`:
+    
+    ```
+    worker@registrox.cl
+    ```
+  </Step>
+
+  <Step title="Access Scanner">
+    Workers have a **Scan** tab in the bottom navigation. Tap it to:
+    
+    1. Open the QR code scanner
+    2. Point camera at a ticket QR code
+    3. Validate ticket authenticity
+  </Step>
+
+  <Step title="View Purchases">
+    Workers can see all system purchases in the **Compras** screen.
+  </Step>
+</Steps>
+
+## Verify Everything Works
 
 <AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
+  <Accordion title="Test Authentication Flow">
+    1. Log out from profile screen
+    2. Log back in with your credentials
+    3. Complete OTP verification
+    4. Ensure you're redirected to the home screen
   </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
+
+  <Accordion title="Test Ticket Purchase">
+    1. Add 2-3 tickets to cart
+    2. Tap **Comprar**
+    3. Navigate to **Mis entradas** (QR tab)
+    4. Verify tickets appear with QR codes
+  </Accordion>
+
+  <Accordion title="Test QR Scanning (Worker)">
+    1. Log in with worker account
+    2. Have a customer purchase a ticket
+    3. Scan the QR code from customer's device
+    4. Verify ticket validation works
+  </Accordion>
+
+  <Accordion title="Test Offline Behavior">
+    1. Enable airplane mode
+    2. Open the app
+    3. Verify cached data still loads
+    4. Re-enable network
+    5. Check data synchronization
   </Accordion>
 </AccordionGroup>
 
-### Step 2: Deploy your changes
+## Troubleshooting
 
 <AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Accordion title="App crashes on startup">
+    **Solution:**
+    1. Check Logcat for stack traces
+    2. Verify all permissions are granted (Camera, Storage, Notifications)
+    3. Ensure backend API is reachable
+    4. Clean and rebuild: **Build > Clean Project** → **Build > Rebuild Project**
+  </Accordion>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Accordion title="Cannot connect to API">
+    **Solution:**
+    1. Verify `BASE_URL` in `RetrofitInstance.kt`
+    2. Check network permissions in `AndroidManifest.xml`
+    3. Test API endpoint with Postman/curl
+    4. Review Logcat for HTTP error codes
+  </Accordion>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
+  <Accordion title="QR scanner not working">
+    **Solution:**
+    1. Grant camera permission when prompted
+    2. Test on a physical device (emulators have limited camera support)
+    3. Ensure adequate lighting
+    4. Verify ZXing library is included in dependencies
+  </Accordion>
+
+  <Accordion title="OTP not received">
+    **Solution:**
+    1. Check notification permissions are granted
+    2. Verify backend OTP generation endpoint
+    3. Look for OTP in Logcat output (development mode)
+    4. Ensure device has internet connectivity
   </Accordion>
 </AccordionGroup>
 
-### Step 3: Go live
+## Next Steps
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
+Now that you have RegistroX running, explore more advanced features:
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Core Features" icon="stars" href="/features/authentication">
+    Learn about authentication, cart management, and QR scanning
+  </Card>
+  <Card title="User Guides" icon="book-open" href="/guides/customer-guide">
+    Complete guides for customers and workers
+  </Card>
+  <Card title="Architecture" icon="diagram-project" href="/architecture/overview">
+    Understand the MVVM architecture and data flow
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Explore REST endpoints and data models
+  </Card>
+  <Card title="Development Guide" icon="hammer" href="/development/setup">
+    Set up your development environment
+  </Card>
+  <Card title="Testing" icon="flask" href="/development/testing">
+    Write and run Android UI tests
+  </Card>
 </CardGroup>
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+## Quick Reference
+
+| Task | Command/Action |
+|------|----------------|
+| **Build Project** | `./gradlew build` |
+| **Run Tests** | `./gradlew test` |
+| **Clean Build** | `./gradlew clean` |
+| **Install Debug APK** | `./gradlew installDebug` |
+| **View Logs** | Open **Logcat** in Android Studio |
+| **Sync Gradle** | **File > Sync Project with Gradle Files** |
+
+<Info>
+For detailed development setup and contribution guidelines, see the [Development Guide](/development/setup).
+</Info>

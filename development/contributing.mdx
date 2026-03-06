@@ -1,0 +1,703 @@
+---
+title: 'Contributing Guidelines'
+description: 'Learn how to contribute to RegistroX development with code style, PR process, and best practices'
+---
+
+## Welcome Contributors
+
+Thank you for your interest in contributing to RegistroX! This guide will help you understand our development workflow, code standards, and best practices.
+
+## Getting Started
+
+<Steps>
+  <Step title="Fork the Repository">
+    Fork the RegistroX repository to your GitHub account:
+    
+    ```bash
+    # Clone your fork
+    git clone https://github.com/YOUR_USERNAME/registrox-proyecto.git
+    cd registrox-proyecto
+    ```
+  </Step>
+
+  <Step title="Set Up Development Environment">
+    Follow the [Development Setup](/development/setup) guide to configure your local environment.
+  </Step>
+
+  <Step title="Create a Feature Branch">
+    Always create a new branch for your changes:
+    
+    ```bash
+    git checkout -b feature/your-feature-name
+    ```
+    
+    Or for bug fixes:
+    ```bash
+    git checkout -b fix/bug-description
+    ```
+  </Step>
+</Steps>
+
+## Branch Strategy
+
+RegistroX follows a **Git Flow** branching model:
+
+### Main Branches
+
+- **`main`**: Production-ready code. All releases are tagged here.
+- **`develop`**: Integration branch for features. Active development happens here.
+
+### Supporting Branches
+
+<CodeGroup>
+```bash Feature Branches
+# Create from: develop
+# Merge back to: develop
+# Naming: feature/feature-name
+
+git checkout -b feature/add-qr-history develop
+```
+
+```bash Bug Fix Branches
+# Create from: develop
+# Merge back to: develop
+# Naming: fix/bug-description
+
+git checkout -b fix/login-validation develop
+```
+
+```bash Hotfix Branches
+# Create from: main
+# Merge back to: main AND develop
+# Naming: hotfix/critical-fix
+
+git checkout -b hotfix/security-patch main
+```
+
+```bash Release Branches
+# Create from: develop
+# Merge back to: main AND develop
+# Naming: release/version
+
+git checkout -b release/1.1.0 develop
+```
+</CodeGroup>
+
+### Branch Naming Convention
+
+| Type | Format | Example |
+|------|--------|----------|
+| Feature | `feature/<description>` | `feature/add-payment-integration` |
+| Bug Fix | `fix/<description>` | `fix/crash-on-logout` |
+| Hotfix | `hotfix/<description>` | `hotfix/security-vulnerability` |
+| Release | `release/<version>` | `release/1.2.0` |
+| Docs | `docs/<description>` | `docs/update-api-guide` |
+| Refactor | `refactor/<description>` | `refactor/repository-layer` |
+
+## Code Style
+
+### Kotlin Code Conventions
+
+RegistroX follows the [Official Kotlin Coding Conventions](https://kotlinlang.org/docs/coding-conventions.html).
+
+Key guidelines from `gradle.properties:19`:
+
+```properties
+kotlin.code.style=official
+```
+
+### Formatting Rules
+
+<CodeGroup>
+```kotlin Naming Conventions
+// Classes: PascalCase
+class LoginViewModel : ViewModel()
+data class Usuario(val email: String)
+
+// Functions: camelCase
+fun onEmailChange(value: String)
+suspend fun fetchUserProfile()
+
+// Properties: camelCase
+val userEmail: String
+private val _isLoading = MutableStateFlow(false)
+
+// Constants: UPPER_SNAKE_CASE
+companion object {
+    private const val BASE_URL = "https://api.example.com"
+    private val EMAIL_KEY = stringPreferencesKey("email")
+}
+```
+
+```kotlin Indentation
+// Use 4 spaces (not tabs)
+fun example() {
+    if (condition) {
+        doSomething()
+    }
+}
+
+// Composables: proper indentation
+@Composable
+fun MyScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        Text("Hello")
+    }
+}
+```
+
+```kotlin Line Length
+// Max 120 characters per line
+// Break long function calls:
+fun longFunctionCall() {
+    someFunction(
+        parameter1 = value1,
+        parameter2 = value2,
+        parameter3 = value3
+    )
+}
+```
+
+```kotlin Import Organization
+// Android imports first
+import android.content.Context
+import androidx.compose.runtime.*
+
+// Kotlin/Java imports
+import kotlinx.coroutines.flow.Flow
+
+// Third-party imports
+import com.example.thirdparty.Library
+
+// Project imports
+import com.example.registrox_proyecto.data.model.User
+```
+</CodeGroup>
+
+### Compose Guidelines
+
+<CodeGroup>
+```kotlin Composable Functions
+// Always annotate with @Composable
+@Composable
+fun MyComponent() {
+    // Implementation
+}
+
+// Use preview annotations for development
+@Preview(showBackground = true)
+@Composable
+fun MyComponentPreview() {
+    MyComponent()
+}
+```
+
+```kotlin State Management
+// Use remember for UI state
+var expanded by remember { mutableStateOf(false) }
+
+// Collect ViewModel state with lifecycle
+val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+// Hoist state when needed
+@Composable
+fun StatefulComposable() {
+    var value by remember { mutableStateOf("") }
+    StatelessComposable(
+        value = value,
+        onValueChange = { value = it }
+    )
+}
+```
+
+```kotlin Modifiers
+// Modifier should be first parameter
+@Composable
+fun MyComponent(
+    modifier: Modifier = Modifier,
+    text: String
+) {
+    Text(
+        text = text,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+    )
+}
+```
+</CodeGroup>
+
+### ViewModel Patterns
+
+```kotlin
+class MyViewModel(application: Application) : AndroidViewModel(application) {
+    
+    // Private mutable state
+    private val _uiState = MutableStateFlow(MyUiState())
+    // Public immutable state
+    val uiState: StateFlow<MyUiState> = _uiState
+    
+    // Use viewModelScope for coroutines
+    fun loadData() {
+        viewModelScope.launch {
+            try {
+                val data = repository.fetchData()
+                _uiState.update { it.copy(data = data, isLoading = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(error = e.message, isLoading = false) }
+            }
+        }
+    }
+    
+    // Use update {} for state modifications
+    fun onInputChange(value: String) {
+        _uiState.update { it.copy(inputValue = value) }
+    }
+}
+```
+
+### Repository Patterns
+
+```kotlin
+class MyRepository {
+    
+    // Suspend functions for async operations
+    suspend fun fetchData(): Result<Data> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val response = apiService.getData()
+                if (response.isSuccessful) {
+                    Result.success(response.body()!!)
+                } else {
+                    Result.failure(Exception("Error ${response.code()}"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+    
+    // Use Flow for reactive data
+    fun observeData(): Flow<List<Data>> = flow {
+        // Emit data updates
+    }
+}
+```
+
+## Documentation
+
+### Code Comments
+
+<CodeGroup>
+```kotlin Public APIs
+/**
+ * Authenticates a user with email and password.
+ *
+ * @param email User's email address
+ * @param password User's password
+ * @return The authenticated [Usuario] or null if authentication fails
+ * @throws NetworkException if network is unavailable
+ */
+suspend fun login(email: String, password: String): Usuario?
+```
+
+```kotlin Complex Logic
+// Explain WHY, not WHAT
+fun processTicket(ticket: Entrada) {
+    // Use uppercase() for QR comparison to handle case-insensitive matching
+    // from different QR scanner libraries
+    val normalizedCode = ticket.codigoQR.uppercase()
+    
+    // Filter logic
+}
+```
+
+```kotlin TODOs
+// TODO(username): Add pagination support (Issue #123)
+// FIXME: Handle edge case when API returns empty array
+```
+</CodeGroup>
+
+### Composable Documentation
+
+```kotlin
+/**
+ * Displays a ticket card with purchase information.
+ *
+ * @param ticket The ticket data to display
+ * @param onScan Callback invoked when QR code is scanned
+ * @param modifier Modifier for the card container
+ */
+@Composable
+fun TicketCard(
+    ticket: CompraEntrada,
+    onScan: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // Implementation
+}
+```
+
+## Testing Requirements
+
+All contributions must include appropriate tests:
+
+### UI Components
+
+```kotlin
+class MyComponentTest {
+    @get:Rule
+    val composeTestRule = createComposeRule()
+    
+    @Test
+    fun myComponent_displaysCorrectly() {
+        composeTestRule.setContent {
+            MyComponent(data = testData)
+        }
+        
+        composeTestRule.onNodeWithText("Expected Text").assertIsDisplayed()
+    }
+}
+```
+
+### ViewModels
+
+```kotlin
+class MyViewModelTest {
+    private lateinit var viewModel: MyViewModel
+    
+    @Before
+    fun setup() {
+        viewModel = MyViewModel(mockRepository)
+    }
+    
+    @Test
+    fun `loadData updates state correctly`() = runTest {
+        viewModel.loadData()
+        
+        val state = viewModel.uiState.value
+        assertTrue(state.isLoaded)
+    }
+}
+```
+
+<Note>
+  Aim for at least **70% code coverage** for new features.
+</Note>
+
+## Pull Request Process
+
+<Steps>
+  <Step title="Ensure Code Quality">
+    Before opening a PR:
+    
+    ```bash
+    # Run tests
+    ./gradlew connectedAndroidTest
+    
+    # Build the app
+    ./gradlew assembleDebug
+    
+    # Check for lint issues
+    ./gradlew lint
+    ```
+  </Step>
+
+  <Step title="Commit Your Changes">
+    Write clear, descriptive commit messages:
+    
+    ```bash
+    git add .
+    git commit -m "feat: add QR history feature"
+    ```
+    
+    Use [Conventional Commits](https://www.conventionalcommits.org/) format:
+    - `feat:` New feature
+    - `fix:` Bug fix
+    - `docs:` Documentation changes
+    - `refactor:` Code refactoring
+    - `test:` Adding tests
+    - `chore:` Maintenance tasks
+  </Step>
+
+  <Step title="Push to Your Fork">
+    ```bash
+    git push origin feature/your-feature-name
+    ```
+  </Step>
+
+  <Step title="Open a Pull Request">
+    1. Go to the RegistroX repository on GitHub
+    2. Click **New Pull Request**
+    3. Select your branch
+    4. Fill out the PR template (see below)
+    5. Click **Create Pull Request**
+  </Step>
+</Steps>
+
+### Pull Request Template
+
+```markdown
+## Description
+Brief description of changes made.
+
+## Type of Change
+- [ ] Bug fix (non-breaking change fixing an issue)
+- [ ] New feature (non-breaking change adding functionality)
+- [ ] Breaking change (fix or feature causing existing functionality to break)
+- [ ] Documentation update
+
+## Related Issues
+Closes #123
+
+## Changes Made
+- Added new QR history screen
+- Updated CarritoViewModel with history tracking
+- Added tests for QR history feature
+
+## Screenshots (if applicable)
+[Add screenshots here]
+
+## Testing Done
+- [ ] All existing tests pass
+- [ ] Added new tests for new functionality
+- [ ] Tested on emulator (API 34)
+- [ ] Tested on physical device (Android 13)
+
+## Checklist
+- [ ] Code follows project style guidelines
+- [ ] Self-review completed
+- [ ] Comments added for complex logic
+- [ ] Documentation updated
+- [ ] No new warnings generated
+- [ ] Tests added/updated
+- [ ] All tests pass
+```
+
+## Code Review Process
+
+### What Reviewers Look For
+
+<Accordion title="Code Quality">
+  - Follows Kotlin conventions
+  - No code smells or anti-patterns
+  - Proper error handling
+  - No hardcoded values (use constants)
+</Accordion>
+
+<Accordion title="Architecture">
+  - Follows MVVM pattern
+  - Proper separation of concerns
+  - Repository pattern used correctly
+  - State management with Flow
+</Accordion>
+
+<Accordion title="Testing">
+  - Tests are comprehensive
+  - Edge cases covered
+  - Tests are readable and maintainable
+</Accordion>
+
+<Accordion title="Documentation">
+  - Public APIs documented
+  - Complex logic explained
+  - README updated if needed
+</Accordion>
+
+<Accordion title="Performance">
+  - No unnecessary recompositions
+  - Efficient data loading
+  - Proper use of coroutines
+  - Memory leaks avoided
+</Accordion>
+
+### Review Timeline
+
+- **Initial Review**: Within 2 business days
+- **Follow-up Reviews**: Within 1 business day
+- **Merge**: After approval from at least 1 maintainer
+
+### Addressing Feedback
+
+```bash
+# Make requested changes
+git add .
+git commit -m "fix: address PR feedback"
+git push origin feature/your-feature-name
+```
+
+<Note>
+  Be open to feedback and collaborative improvement. Code reviews are about improving the codebase, not criticizing individuals.
+</Note>
+
+## Common Issues and Solutions
+
+<Accordion title="Merge Conflicts">
+  ```bash
+  # Update your branch with latest develop
+  git checkout develop
+  git pull origin develop
+  git checkout feature/your-feature
+  git merge develop
+  
+  # Resolve conflicts, then:
+  git add .
+  git commit -m "chore: resolve merge conflicts"
+  git push origin feature/your-feature
+  ```
+</Accordion>
+
+<Accordion title="Failed Tests After Merge">
+  - Pull latest develop: `git pull origin develop`
+  - Rebuild: `./gradlew clean build`
+  - Run tests: `./gradlew connectedAndroidTest`
+  - Fix any failures and commit
+</Accordion>
+
+<Accordion title="Lint Errors">
+  ```bash
+  # Run lint check
+  ./gradlew lint
+  
+  # View report
+  open app/build/reports/lint-results.html
+  
+  # Fix issues and commit
+  ```
+</Accordion>
+
+## Best Practices
+
+### Do's
+
+<Note>
+  **Write Self-Documenting Code**: Use clear variable and function names.
+</Note>
+
+<Note>
+  **Keep Functions Small**: One function should do one thing well.
+</Note>
+
+<Note>
+  **Use Meaningful Commit Messages**: Explain what and why, not how.
+</Note>
+
+<Note>
+  **Test Your Changes**: Both manually and with automated tests.
+</Note>
+
+<Note>
+  **Ask Questions**: If you're unsure, ask in the PR or open a discussion.
+</Note>
+
+### Don'ts
+
+<Warning>
+  **Don't Push Directly to Main/Develop**: Always use feature branches.
+</Warning>
+
+<Warning>
+  **Don't Mix Unrelated Changes**: One PR should address one feature/fix.
+</Warning>
+
+<Warning>
+  **Don't Ignore CI Failures**: Fix them before requesting review.
+</Warning>
+
+<Warning>
+  **Don't Commit Secrets**: Never commit API keys, passwords, or tokens.
+</Warning>
+
+<Warning>
+  **Don't Skip Tests**: Always run tests before pushing.
+</Warning>
+
+## Issue Reporting
+
+### Bug Reports
+
+```markdown
+**Bug Description**
+Clear description of the bug.
+
+**Steps to Reproduce**
+1. Go to Login screen
+2. Enter invalid email
+3. Click Login
+4. App crashes
+
+**Expected Behavior**
+Should show error message.
+
+**Actual Behavior**
+App crashes.
+
+**Environment**
+- Device: Pixel 5
+- Android Version: 13
+- App Version: 1.0.0
+
+**Screenshots**
+[Add screenshots if applicable]
+
+**Logs**
+```logcat
+[Paste relevant logs]
+```
+```
+
+### Feature Requests
+
+```markdown
+**Feature Description**
+Clear description of the proposed feature.
+
+**Use Case**
+Why is this feature needed? Who will benefit?
+
+**Proposed Solution**
+How should this feature work?
+
+**Alternatives Considered**
+Other approaches you've thought about.
+
+**Additional Context**
+Any other relevant information.
+```
+
+## Community Guidelines
+
+- **Be Respectful**: Treat all contributors with respect and kindness
+- **Be Collaborative**: Work together to solve problems
+- **Be Patient**: Everyone is learning and contributing in their own way
+- **Be Constructive**: Provide helpful feedback, not just criticism
+- **Be Inclusive**: Welcome contributors of all backgrounds and skill levels
+
+## Recognition
+
+Contributors are recognized in:
+
+- GitHub contributors page
+- Release notes for significant contributions
+- Project README
+
+## Getting Help
+
+If you need help:
+
+- **GitHub Discussions**: For general questions
+- **GitHub Issues**: For bug reports and feature requests
+- **PR Comments**: For specific code questions
+
+## Next Steps
+
+Ready to contribute?
+
+- Review the [Project Structure](/development/project-structure)
+- Understand [ViewModels](/development/components/viewmodels)
+- Learn about [Screens](/development/components/screens)
+- Check open [Good First Issues](https://github.com/your-org/registrox-proyecto/labels/good%20first%20issue)

@@ -1,0 +1,674 @@
+---
+title: Data Layer
+description: Repositories, DataStores, and API services for data management
+---
+
+# Data Layer Architecture
+
+The data layer is responsible for all data operations in RegistroX, including network requests, local storage, and data transformation.
+
+## Data Layer Components
+
+```mermaid
+graph LR
+    VM[ViewModels]
+    REPO[Repositories]
+    API[API Services]
+    DS[DataStores]
+    BACKEND[Backend API]
+    LOCAL[Local Storage]
+    
+    VM -->|Request Data| REPO
+    REPO -->|Fetch from Network| API
+    REPO -->|Read/Write| DS
+    API -->|HTTP Calls| BACKEND
+    DS -->|Persist| LOCAL
+    
+    style VM fill:#fff4e1
+    style REPO fill:#e8f5e9
+    style API fill:#e1f5ff
+    style DS fill:#f3e5f5
+```
+
+## Repository Pattern
+
+<Info>
+Repositories provide a clean API to access data from multiple sources (network, local storage) and abstract the implementation details from ViewModels.
+</Info>
+
+### AuthRepository
+
+Handles authentication operations including login, registration, and user profile management.
+
+```kotlin
+// data/repository/AuthRepository.kt
+class AuthRepository {
+
+    suspend fun register(email: String, password: String): Boolean {
+        return try {
+            val rol = if (email.endsWith("@registrox.cl"))
+                Rol(id = 1, nombre = "TRABAJADOR")
+            else
+                Rol(id = 2, nombre = "USUARIO")
+
+            val nuevoUsuario = Usuario(
+                email = email,
+                password = password,
+                rol = rol
+            )
+
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.api.createUsuario(nuevoUsuario)
+            }
+
+            if (response.isSuccessful) {
+                Log.d("API_REGISTER", "Usuario creado: ${response.body()}")
+                true
+            } else {
+                Log.e("API_REGISTER", "Error HTTP ${response.code()}")
+                false
+            }
+        } catch (e: Exception) {
+            Log.e("API_REGISTER", "Error: ${e.localizedMessage}")
+            false
+        }
+    }
+
+    suspend fun login(email: String, password: String): Usuario? {
+        return try {
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.api.getUsuarios()
+            }
+
+            if (response.isSuccessful) {
+                val usuarios = response.body() ?: emptyList()
+                usuarios.find { it.email.equals(email, ignoreCase = true) }
+            } else null
+        } catch (e: Exception) {
+            Log.e("API_LOGIN", "Error: ${e.localizedMessage}")
+            null
+        }
+    }
+
+    suspend fun getImagenPorUsuarioId(usuarioId: Long): String? {
+        return try {
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.api.getImagenes()
+            }
+            if (response.isSuccessful) {
+                val imagenes = response.body() ?: emptyList()
+                imagenes.find { it.usuario.id == usuarioId }?.imageUrl
+            } else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun logout(): Boolean = true
+}
+```
+
+<Note>
+**Key Features:**
+- Automatic role assignment based on email domain
+- Error handling with try-catch blocks
+- Uses `Dispatchers.IO` for network operations
+- Returns nullable types to handle failures gracefully
+</Note>
+
+### EntradasRepository
+
+Manages event ticket (entrada) data and ticket validation.
+
+```kotlin
+// data/repository/EntradasRepository.kt
+class EntradasRepository {
+    private val api = RetrofitInstance.apiEntradas
+
+    suspend fun obtenerEntradas() = api.getEntradas()
+
+    suspend fun marcarEntradaUsada(codigoQR: String): Response<Map<String, String>> {
+        return RetrofitInstance.apiEntradas.marcarEntradaUsada(codigoQR)
+    }
+}
+```
+
+**Usage Example:**
+
+```kotlin
+// In ViewModel
+viewModelScope.launch {
+    val repository = EntradasRepository()
+    val response = repository.obtenerEntradas()
+    
+    if (response.isSuccessful) {
+        _entradas.value = response.body() ?: emptyList()
+    }
+}
+```
+
+### ComprasRepository
+
+Handles purchase transactions and ticket purchases.
+
+```kotlin
+// data/repository/ComprasRepository.kt
+class ComprasRepository {
+    private val api = RetrofitInstance.apiCompras
+
+    suspend fun obtenerCompras() = api.getCompras()
+}
+```
+
+### UsuarioRepository
+
+Manages user data operations.
+
+```kotlin
+// data/repository/UsuarioRepository.kt
+class UsuarioRepository {
+
+    suspend fun obtenerUsuarios(): Response<List<Usuario>> =
+        RetrofitInstance.api.getUsuarios()
+
+    suspend fun crearUsuario(usuario: Usuario): Response<Usuario> =
+        RetrofitInstance.api.createUsuario(usuario)
+}
+```
+
+## API Services (Retrofit)
+
+### RetrofitInstance
+
+Singleton object that configures and provides Retrofit service instances.
+
+```kotlin
+// data/remote/RetrofitInstance.kt
+object RetrofitInstance {
+
+    private const val BASE_URL = "https://api-rest-registrox.onrender.com/"
+
+    private val client = OkHttpClient.Builder()
+        .addInterceptor(HttpLoggingInterceptor().apply {
+            level = HttpLoggingInterceptor.Level.BODY
+        })
+        .build()
+
+    val apiEntradas: EntradasApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .addConverterFactory(GsonConverterFactory.create())
+            .client(client)
+            .build()
+            .create(EntradasApiService::class.java)
+    }
+
+    val apiCompras: ComprasApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .addConverterFactory(GsonConverterFactory.create())
+            .client(client)
+            .build()
+            .create(ComprasApiService::class.java)
+    }
+
+    val api: UsuarioApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .addConverterFactory(GsonConverterFactory.create())
+            .client(client)
+            .build()
+            .create(UsuarioApiService::class.java)
+    }
+}
+```
+
+<Accordion title="Configuration Details">
+- **Base URL**: Points to the RegistroX REST API on Render
+- **HTTP Logging**: Full request/response body logging for debugging
+- **Converter**: Gson for JSON serialization/deserialization
+- **Lazy Initialization**: Services are created only when first accessed
+- **Multiple Service Instances**: Separate instances for different API endpoints
+</Accordion>
+
+### EntradasApiService
+
+Defines API endpoints for event tickets.
+
+```kotlin
+// data/remote/EntradasApiService.kt
+interface EntradasApiService {
+
+    @GET("api/v1/entradas")
+    suspend fun getEntradas(): Response<List<Entrada>>
+
+    @PATCH("api/v1/entradas/usar/{codigoQR}")
+    suspend fun marcarEntradaUsada(
+        @Path("codigoQR") codigoQR: String
+    ): Response<Map<String, String>>
+}
+```
+
+**Endpoints:**
+- `GET /api/v1/entradas` - Fetch all available event tickets
+- `PATCH /api/v1/entradas/usar/{codigoQR}` - Mark a ticket as used
+
+### ComprasApiService
+
+Defines API endpoints for purchases.
+
+```kotlin
+// data/remote/ComprasApiService.kt
+interface ComprasApiService {
+
+    @GET("api/v1/compras")
+    suspend fun getCompras(): Response<List<Compra>>
+
+    @POST("api/v1/compras")
+    suspend fun createCompra(
+        @Body compra: Compra
+    ): Response<Compra>
+}
+```
+
+**Endpoints:**
+- `GET /api/v1/compras` - Fetch all purchases
+- `POST /api/v1/compras` - Create a new purchase
+
+### UsuarioApiService
+
+Defines API endpoints for user management.
+
+```kotlin
+// data/remote/UsuarioApiService.kt
+interface UsuarioApiService {
+
+    @GET("api/v1/usuarios")
+    suspend fun getUsuarios(): Response<List<Usuario>>
+
+    @POST("api/v1/usuarios")
+    suspend fun createUsuario(
+        @Body usuario: Usuario
+    ): Response<Usuario>
+
+    @GET("api/v1/imagenes")
+    suspend fun getImagenes(): Response<List<ImagenPerfil>>
+}
+```
+
+## DataStore (Local Storage)
+
+<Info>
+RegistroX uses Jetpack DataStore (Preferences) for type-safe local storage of user preferences and session data.
+</Info>
+
+### AuthDataStore
+
+Persists authentication state and user session data.
+
+```kotlin
+// data/datastore/AuthDataStore.kt
+val Context.authDataStore by preferencesDataStore("auth_prefs")
+
+class AuthDataStore(private val context: Context) {
+
+    companion object {
+        private val EMAIL_KEY = stringPreferencesKey("email")
+        private val ROLE_KEY = stringPreferencesKey("role")
+    }
+
+    val email: Flow<String?> = context.authDataStore.data.map { prefs ->
+        prefs[EMAIL_KEY] ?: ""
+    }
+
+    val role: Flow<String?> = context.authDataStore.data.map { prefs ->
+        prefs[ROLE_KEY] ?: ""
+    }
+
+    suspend fun saveUser(email: String, role: String) {
+        context.authDataStore.edit { prefs ->
+            prefs[EMAIL_KEY] = email
+            prefs[ROLE_KEY] = role
+        }
+    }
+}
+```
+
+**Features:**
+- Reactive data access with Flow
+- Type-safe preference keys
+- Automatic persistence across app restarts
+- Used for session management and auto-login
+
+**Usage in ViewModel:**
+
+```kotlin
+class LoginViewModel(
+    application: Application,
+    private val authRepository: AuthRepository,
+    private val authDataStore: AuthDataStore
+) : AndroidViewModel(application) {
+
+    init {
+        viewModelScope.launch {
+            // Restore user session on app start
+            val email = authDataStore.email.first() ?: ""
+            val role = authDataStore.role.first() ?: ""
+
+            if (email.isNotBlank() && role.isNotBlank()) {
+                _user.value = User(
+                    id = 0L,
+                    email = email,
+                    role = if (role == "TRABAJADOR") Role.TRABAJADOR else Role.USUARIO
+                )
+            }
+        }
+    }
+}
+```
+
+### EntradasDataStore
+
+Caches purchased tickets locally.
+
+```kotlin
+// data/datastore/EntradasDataStore.kt
+private val Context.entradasDataStore by preferencesDataStore("entradas_prefs")
+
+class EntradasDataStore(private val context: Context) {
+
+    private fun keyForUser(email: String) = 
+        stringPreferencesKey("entradas_${email.lowercase()}")
+
+    suspend fun saveEntradas(email: String, entradas: List<Entrada>) {
+        val texto = entradas.joinToString(";") {
+            "${it.id}|${it.titulo}|${it.precio}|${it.codigoQR}|${it.estado}|${it.usuarioEmail}"
+        }
+        context.entradasDataStore.edit { prefs ->
+            prefs[keyForUser(email)] = texto
+        }
+    }
+
+    suspend fun clearEntradas(email: String) {
+        context.entradasDataStore.edit { prefs ->
+            prefs.remove(keyForUser(email))
+        }
+    }
+}
+```
+
+<Note>
+Entradas are stored per user (keyed by email) and serialized as pipe-delimited strings. This allows offline access to purchased tickets.
+</Note>
+
+### ProfileDataStore
+
+Manages user profile preferences and settings.
+
+```kotlin
+// data/datastore/ProfileDataStore.kt
+val Context.profileDataStore by preferencesDataStore("profile_prefs")
+
+class ProfileDataStore(private val context: Context) {
+    // Profile-specific preferences
+}
+```
+
+## Data Models
+
+### Core Models
+
+<CodeGroup>
+
+```kotlin User.kt
+// data/model/User.kt
+data class User(
+    val id: Long,
+    val email: String,
+    val role: Role
+)
+
+enum class Role {
+    USUARIO,
+    TRABAJADOR
+}
+```
+
+```kotlin Entrada.kt
+// data/model/Entrada.kt
+data class Entrada(
+    val id: Long? = null,
+    val titulo: String,
+    val lugar: String,
+    val precio: Double,
+    val estado: String,
+    val codigoQR: String? = null,
+    val cantidad: Int = 1,
+    val usuarioEmail: String? = null
+)
+```
+
+```kotlin Compra.kt
+// data/model/Compra.kt
+data class Compra(
+    val id: Long? = null,
+    val usuario: Usuario,
+    val compraEntradas: List<CompraEntrada>?
+)
+
+data class CompraEntrada(
+    val id: Long? = null,
+    val codigoQR: String?,
+    val estado: String,
+    val entrada: Entrada?
+)
+```
+
+```kotlin Usuario.kt
+// data/model/Usuario.kt
+data class Usuario(
+    val id: Long? = null,
+    val email: String,
+    val password: String,
+    val rol: Rol
+)
+
+data class Rol(
+    val id: Long? = null,
+    val nombre: String
+)
+```
+
+</CodeGroup>
+
+## Data Flow Example
+
+Here's a complete example showing data flow from UI to API:
+
+<Steps>
+
+### User Initiates Purchase
+
+```kotlin
+// HomeScreen.kt
+Button(
+    onClick = {
+        carritoViewModel.comprar()
+        navController.navigate(Routes.ENTRADAS)
+    }
+) {
+    Text("Comprar (${carritoViewModel.carrito.size})")
+}
+```
+
+### ViewModel Processes Request
+
+```kotlin
+// CarritoViewModel.kt
+fun comprar() {
+    viewModelScope.launch {
+        // 1. Check internet connectivity
+        if (!NetworkUtils.isNetworkAvailable(context())) {
+            mensajeOperacion.value = "Sin conexion a internet"
+            return@launch
+        }
+
+        // 2. Get user from AuthDataStore
+        val email = authDataStore?.email?.firstOrNull() ?: return@launch
+
+        // 3. Create purchase object
+        val tickets = carrito.map { entrada ->
+            CompraEntrada(
+                codigoQR = generarCodigoQRUnico(entrada.id, email),
+                estado = "disponible",
+                entrada = entrada
+            )
+        }
+
+        val compra = Compra(usuario = usuarioExistente, compraEntradas = tickets)
+
+        // 4. Call repository
+        val response = withContext(Dispatchers.IO) {
+            RetrofitInstance.apiCompras.createCompra(compra)
+        }
+
+        // 5. Handle response
+        if (response.isSuccessful) {
+            mensajeOperacion.value = "Compra registrada correctamente"
+            limpiar()
+            sincronizarEntradasDesdeApi(email)
+        }
+    }
+}
+```
+
+### Repository Makes API Call
+
+```kotlin
+// ComprasApiService.kt (Retrofit)
+@POST("api/v1/compras")
+suspend fun createCompra(@Body compra: Compra): Response<Compra>
+```
+
+### Save to Local Storage
+
+```kotlin
+// CarritoViewModel.kt
+private suspend fun sincronizarEntradasDesdeApi(email: String) {
+    val repo = ComprasRepository()
+    val response = withContext(Dispatchers.IO) { repo.obtenerCompras() }
+    
+    if (response.isSuccessful) {
+        val todas = response.body() ?: emptyList()
+        val comprasUsuario = todas.filter { 
+            it.usuario.email.equals(email, true) 
+        }
+        val ticketsUsuarioActual = comprasUsuario.flatMap { 
+            it.compraEntradas ?: emptyList() 
+        }
+        
+        // Save to DataStore for offline access
+        dataStore.saveEntradas(
+            email, 
+            ticketsUsuarioActual.mapNotNull { it.entrada }
+        )
+    }
+}
+```
+
+### UI Updates Automatically
+
+```kotlin
+// EntradasScreen.kt
+val tickets by carritoViewModel.ticketsUsuario.collectAsState()
+
+// UI recomposes when tickets change
+LazyColumn {
+    items(tickets) { ticket ->
+        TicketCard(ticket)
+    }
+}
+```
+
+</Steps>
+
+## Error Handling Strategy
+
+<Accordion title="Network Errors">
+```kotlin
+try {
+    val response = withContext(Dispatchers.IO) {
+        repository.obtenerEntradas()
+    }
+    if (response.isSuccessful) {
+        _entradas.value = response.body() ?: emptyList()
+    } else {
+        _mensaje.value = "Error: ${response.code()}"
+    }
+} catch (e: Exception) {
+    _mensaje.value = "Sin conexión a internet"
+}
+```
+</Accordion>
+
+<Accordion title="Data Validation">
+```kotlin
+fun comprar() {
+    viewModelScope.launch {
+        if (carrito.isEmpty()) {
+            mensajeOperacion.value = "No hay entradas en el carrito"
+            return@launch
+        }
+        
+        val email = authDataStore?.email?.firstOrNull() ?: run {
+            mensajeOperacion.value = "Error: usuario no encontrado"
+            return@launch
+        }
+        
+        // Proceed with purchase...
+    }
+}
+```
+</Accordion>
+
+<Accordion title="Offline Support">
+```kotlin
+LaunchedEffect(Unit) {
+    val hasInternet = NetworkUtils.isNetworkAvailable(context)
+    if (hasInternet) {
+        viewModel.cargarEntradas()
+    } else {
+        // Load from local cache
+        viewModel.cargarEntradasLocales()
+    }
+}
+```
+</Accordion>
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Always Use Dispatchers.IO" icon="server">
+    Network and database operations must run on IO dispatcher to avoid blocking the main thread.
+  </Card>
+  <Card title="Handle All Error Cases" icon="shield-check">
+    Use try-catch blocks and check response.isSuccessful for all network calls.
+  </Card>
+  <Card title="Cache Important Data" icon="database">
+    Use DataStore to cache user data and enable offline functionality.
+  </Card>
+  <Card title="Use StateFlow for Reactive Data" icon="arrows-rotate">
+    Emit state updates through StateFlow for automatic UI updates.
+  </Card>
+</CardGroup>
+
+## Related Documentation
+
+<CardGroup cols={2}>
+  <Card title="UI Layer" icon="mobile" href="/architecture/ui-layer">
+    Learn how ViewModels consume Repository data
+  </Card>
+  <Card title="Architecture Overview" icon="diagram-project" href="/architecture/overview">
+    Understand the overall architecture pattern
+  </Card>
+</CardGroup>

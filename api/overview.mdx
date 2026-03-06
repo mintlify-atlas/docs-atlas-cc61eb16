@@ -1,0 +1,105 @@
+---
+title: API Overview
+description: Complete reference for the RegistroX REST API
+---
+
+The RegistroX API provides programmatic access to manage users, tickets (entradas), and purchases (compras) for event ticketing.
+
+## Base URL
+
+All API endpoints are relative to your server's base URL:
+
+```
+https://your-server.com/api/v1
+```
+
+## API Architecture
+
+The RegistroX API is built using:
+
+- **REST principles** - Standard HTTP methods (GET, POST, PATCH)
+- **JSON format** - All request and response bodies use JSON
+- **Retrofit client** - Android app communicates via Retrofit 2
+- **Kotlin coroutines** - All API calls are suspend functions
+
+## Available Resources
+
+The API is organized around these main resources:
+
+### Usuarios (Users)
+
+Manage user accounts and authentication:
+
+- Create new users (registration)
+- Retrieve user list
+- Upload profile images
+
+[View Users API →](/api/authentication)
+
+### Entradas (Tickets)
+
+Manage event tickets:
+
+- List all tickets
+- Mark tickets as used via QR code
+
+[View Tickets API →](/api/entradas)
+
+### Compras (Purchases)
+
+Handle ticket purchases:
+
+- Create new purchases
+- Retrieve purchase history
+
+[View Purchases API →](/api/compras)
+
+## HTTP Response Codes
+
+The API uses standard HTTP status codes:
+
+| Code | Description |
+|------|-------------|
+| 200 | Success - Request completed successfully |
+| 201 | Created - Resource created successfully |
+| 400 | Bad Request - Invalid request parameters |
+| 404 | Not Found - Resource not found |
+| 500 | Server Error - Internal server error |
+
+## Data Models
+
+Explore the data structures used throughout the API:
+
+- [Usuario](/api/models/user) - User account model
+- [Entrada](/api/models/entrada) - Ticket model
+- [Compra](/api/models/compra) - Purchase model
+
+## Error Handling
+
+When an error occurs, the API returns an appropriate HTTP status code and may include an error message in the response body:
+
+```json
+{
+  "error": "Error message description"
+}
+```
+
+## Response Format
+
+All successful API responses return data in JSON format. List endpoints return arrays, while single resource endpoints return objects.
+
+**List Response:**
+```json
+[
+  { "id": 1, ... },
+  { "id": 2, ... }
+]
+```
+
+**Single Resource Response:**
+```json
+{
+  "id": 1,
+  "field": "value"
+}
+```

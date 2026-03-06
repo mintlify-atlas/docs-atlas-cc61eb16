@@ -1,0 +1,623 @@
+---
+title: 'DataStores'
+description: 'Documentation for RegistroX DataStore implementations for local data persistence'
+---
+
+## Overview
+
+RegistroX uses **DataStore Preferences** (part of Jetpack DataStore) for local data persistence. DataStore is a modern replacement for SharedPreferences, offering type-safe, asynchronous data storage with Flow-based APIs.
+
+<Note>
+  DataStore is preferred over SharedPreferences for its coroutine support, Flow integration, and atomic read/modify/write operations.
+</Note>
+
+## DataStore Architecture
+
+```
+ViewModel
+    ↓ save/read
+DataStore
+    ↓ persist
+Disk Storage (Preferences)
+```
+
+## Core DataStores
+
+RegistroX implements 3 DataStores located in `data/datastore/`:
+
+<CardGroup cols={3}>
+  <Card title="AuthDataStore" icon="key">
+    User authentication and session
+  </Card>
+  <Card title="EntradasDataStore" icon="ticket">
+    Cached user tickets/entries
+  </Card>
+  <Card title="ProfileDataStore" icon="image">
+    Profile image URI storage
+  </Card>
+</CardGroup>
+
+## DataStore Pattern
+
+All DataStores follow this structure:
+
+```kotlin
+// 1. Define DataStore extension
+private val Context.myDataStore by preferencesDataStore("my_prefs")
+
+// 2. Create DataStore class
+class MyDataStore(private val context: Context) {
+    
+    companion object {
+        // 3. Define preference keys
+        private val MY_KEY = stringPreferencesKey("my_key")
+    }
+    
+    // 4. Expose data as Flow
+    val myData: Flow<String?> = context.myDataStore.data.map { prefs ->
+        prefs[MY_KEY]
+    }
+    
+    // 5. Provide save method
+    suspend fun saveData(value: String) {
+        context.myDataStore.edit { prefs ->
+            prefs[MY_KEY] = value
+        }
+    }
+    
+    // 6. Provide clear method
+    suspend fun clearData() {
+        context.myDataStore.edit { prefs ->
+            prefs.remove(MY_KEY)
+        }
+    }
+}
+```
+
+## AuthDataStore
+
+**Location**: `data/datastore/AuthDataStore.kt:12-34`
+
+**Purpose**: Stores user authentication state (email and role) for session persistence.
+
+### Implementation
+
+<CodeGroup>
+```kotlin Definition
+val Context.authDataStore by preferencesDataStore("auth_prefs")
+
+class AuthDataStore(private val context: Context) {
+    
+    companion object {
+        private val EMAIL_KEY = stringPreferencesKey("email")
+        private val ROLE_KEY = stringPreferencesKey("role")
+    }
+}
+```
+
+```kotlin Read Data
+val email: Flow<String?> = context.authDataStore.data.map { prefs ->
+    prefs[EMAIL_KEY] ?: ""
+}
+
+val role: Flow<String?> = context.authDataStore.data.map { prefs ->
+    prefs[ROLE_KEY] ?: ""
+}
+```
+
+```kotlin Write Data
+suspend fun saveUser(email: String, role: String) {
+    context.authDataStore.edit { prefs ->
+        prefs[EMAIL_KEY] = email
+        prefs[ROLE_KEY] = role
+    }
+}
+```
+</CodeGroup>
+
+### Usage in LoginViewModel
+
+<CodeGroup>
+```kotlin Save Session
+// After successful login
+fun login() {
+    viewModelScope.launch {
+        val usuarioAPI = authRepository.login(email, password)
+        
+        if (usuarioAPI != null) {
+            val roleEnum = if (usuarioAPI.rol.id?.toInt() == 1) 
+                Role.TRABAJADOR else Role.USUARIO
+            
+            _user.value = User(
+                id = usuarioAPI.id ?: 0L,
+                email = usuarioAPI.email,
+                role = roleEnum
+            )
+            
+            // Persist session to DataStore
+            authDataStore.saveUser(usuarioAPI.email, roleEnum.name)
+        }
+    }
+}
+```
+
+```kotlin Restore Session
+// On app launch, in ViewModel init
+init {
+    viewModelScope.launch {
+        val email = authDataStore.email.first() ?: ""
+        val role = authDataStore.role.first() ?: ""
+        
+        if (email.isNotBlank() && role.isNotBlank()) {
+            _user.value = User(
+                id = 0L,
+                email = email,
+                role = if (role == "TRABAJADOR") Role.TRABAJADOR else Role.USUARIO
+            )
+        }
+    }
+}
+```
+
+```kotlin Clear Session
+// On logout
+fun logout() {
+    viewModelScope.launch {
+        authDataStore.saveUser("", "") // Clear credentials
+        _user.value = null
+        _formState.value = LoginFormState()
+    }
+}
+```
+</CodeGroup>
+
+### Data Stored
+
+| Key | Type | Description | Example |
+|-----|------|-------------|---------|
+| `email` | String | User's email address | `"user@example.com"` |
+| `role` | String | User role (USUARIO/TRABAJADOR) | `"USUARIO"` |
+
+<Note>
+  **Session Persistence**: AuthDataStore enables automatic login when the app restarts.
+</Note>
+
+## EntradasDataStore
+
+**Location**: `data/datastore/EntradasDataStore.kt:13-32`
+
+**Purpose**: Caches user's purchased tickets locally for offline access.
+
+### Implementation
+
+<CodeGroup>
+```kotlin Definition
+private val Context.entradasDataStore by preferencesDataStore("entradas_prefs")
+
+class EntradasDataStore(private val context: Context) {
+    
+    // Dynamic key per user email
+    private fun keyForUser(email: String) = stringPreferencesKey("entradas_${email.lowercase()}")
+}
+```
+
+```kotlin Save Tickets
+suspend fun saveEntradas(email: String, entradas: List<Entrada>) {
+    // Serialize entries to a single string
+    val texto = entradas.joinToString(";") {
+        "${it.id}|${it.titulo}|${it.precio}|${it.codigoQR}|${it.estado}|${it.usuarioEmail}"
+    }
+    
+    context.entradasDataStore.edit { prefs ->
+        prefs[keyForUser(email)] = texto
+    }
+}
+```
+
+```kotlin Clear Tickets
+suspend fun clearEntradas(email: String) {
+    context.entradasDataStore.edit { prefs ->
+        prefs.remove(keyForUser(email))
+    }
+}
+```
+</CodeGroup>
+
+### Data Format
+
+Entries are stored as a semicolon-separated string:
+
+```
+1|Concert Rock|15000.0|QR-123456-1-1234567890|disponible|user@example.com;
+2|Teatro Musical|9000.0|QR-123456-2-1234567891|ocupada|user@example.com
+```
+
+**Format**: `id|titulo|precio|codigoQR|estado|usuarioEmail`
+
+### Usage in CarritoViewModel
+
+<CodeGroup>
+```kotlin Save After Purchase
+private suspend fun sincronizarEntradasDesdeApi(email: String) {
+    try {
+        val repo = ComprasRepository()
+        val response = withContext(Dispatchers.IO) { repo.obtenerCompras() }
+        
+        if (response.isSuccessful) {
+            val todas = response.body() ?: emptyList()
+            val comprasUsuario = todas.filter { it.usuario.email.equals(email, true) }
+            val ticketsUsuarioActual = comprasUsuario.flatMap { it.compraEntradas ?: emptyList() }
+            
+            // Save to local DataStore for offline access
+            dataStore.saveEntradas(email, ticketsUsuarioActual.mapNotNull { it.entrada })
+            
+            ticketsUsuario.clear()
+            ticketsUsuario.addAll(ticketsUsuarioActual)
+        }
+    } catch (e: Exception) {
+        // Handle error
+    }
+}
+```
+
+```kotlin Clear on Logout
+fun actualizarUsuario() {
+    viewModelScope.launch {
+        val email = authDataStore?.email?.firstOrNull()?.trim().orEmpty()
+        if (email.isBlank()) {
+            // Clear cached entries for anonymous user
+            dataStore.clearEntradas("anonimo")
+            return@launch
+        }
+        sincronizarEntradasDesdeApi(email)
+    }
+}
+```
+</CodeGroup>
+
+### Benefits
+
+- **Offline Access**: Users can view their tickets without internet
+- **Fast Loading**: Cached data loads instantly
+- **Per-User Storage**: Each user's tickets are stored separately
+
+<Warning>
+  This is a cache, not the source of truth. Always sync with the API when online.
+</Warning>
+
+## ProfileDataStore
+
+**Location**: `data/datastore/ProfileDataStore.kt:12-31`
+
+**Purpose**: Stores the URI of the user's profile image (Cloudinary URL).
+
+### Implementation
+
+<CodeGroup>
+```kotlin Definition
+private val Context.profileDataStore by preferencesDataStore("profile_prefs")
+
+class ProfileDataStore(private val context: Context) {
+    
+    private val IMAGE_KEY = stringPreferencesKey("profile_image_uri")
+}
+```
+
+```kotlin Read Image URI
+val imageUri: Flow<String?> = context.profileDataStore.data.map { prefs ->
+    prefs[IMAGE_KEY]
+}
+```
+
+```kotlin Save Image URI
+suspend fun saveImageUri(uri: String) {
+    context.profileDataStore.edit { prefs ->
+        prefs[IMAGE_KEY] = uri
+    }
+}
+```
+
+```kotlin Clear Image URI
+suspend fun clearImageUri() {
+    context.profileDataStore.edit { prefs ->
+        prefs.remove(IMAGE_KEY)
+    }
+}
+```
+</CodeGroup>
+
+### Usage in ProfileViewModel
+
+<CodeGroup>
+```kotlin Initialize with Saved URI
+class ProfileViewModel(application: Application) : AndroidViewModel(application) {
+    
+    private val dataStore = ProfileDataStore(application)
+    val imageUriState = mutableStateOf<String?>(null)
+    
+    init {
+        // Load saved URI on initialization
+        viewModelScope.launch {
+            dataStore.imageUri.collectLatest { uri ->
+                if (!uri.isNullOrBlank()) {
+                    imageUriState.value = uri
+                }
+            }
+        }
+    }
+}
+```
+
+```kotlin Save After Upload
+fun subirImagen(usuarioId: Long, localUri: Uri) {
+    viewModelScope.launch {
+        try {
+            val multipart = uriToMultipart(context, localUri, "file")
+            
+            // Upload to Cloudinary
+            val response = RetrofitInstance.api.subirImagenMultipart(
+                multipart,
+                usuarioId
+            )
+            
+            if (response.isSuccessful) {
+                val imageUrl = response.body()?.imageUrl ?: ""
+                
+                // Save Cloudinary URL to DataStore
+                dataStore.saveImageUri(imageUrl)
+                imageUriState.value = imageUrl
+            }
+        } catch (e: Exception) {
+            // Handle error
+        }
+    }
+}
+```
+
+```kotlin Sync from API
+fun sincronizarImagenDesdeApi(usuarioId: Long) {
+    viewModelScope.launch {
+        try {
+            val url = authRepository.getImagenPorUsuarioId(usuarioId)
+            if (url != null) {
+                // Save fetched URL to DataStore
+                dataStore.saveImageUri(url)
+                imageUriState.value = url
+            }
+        } catch (e: Exception) {
+            // Handle error
+        }
+    }
+}
+```
+</CodeGroup>
+
+### Data Stored
+
+| Key | Type | Description | Example |
+|-----|------|-------------|---------|
+| `profile_image_uri` | String | Cloudinary URL of profile image | `"https://res.cloudinary.com/.../image.jpg"` |
+
+## DataStore Best Practices
+
+### Use Flow for Reactive Updates
+
+```kotlin
+// In DataStore
+val myData: Flow<String?> = context.myDataStore.data.map { prefs ->
+    prefs[MY_KEY]
+}
+
+// In ViewModel
+init {
+    viewModelScope.launch {
+        dataStore.myData.collectLatest { data ->
+            _uiState.update { it.copy(data = data) }
+        }
+    }
+}
+```
+
+### Use Structured Keys
+
+```kotlin
+companion object {
+    // Prefix keys by feature
+    private val AUTH_EMAIL = stringPreferencesKey("auth_email")
+    private val AUTH_ROLE = stringPreferencesKey("auth_role")
+    
+    private val PROFILE_NAME = stringPreferencesKey("profile_name")
+    private val PROFILE_IMAGE = stringPreferencesKey("profile_image")
+}
+```
+
+### Handle Migrations
+
+If you need to migrate from SharedPreferences:
+
+```kotlin
+val dataStore = context.createDataStore(
+    name = "my_prefs",
+    migrations = listOf(
+        SharedPreferencesMigration(
+            context = context,
+            sharedPreferencesName = "old_shared_prefs"
+        )
+    )
+)
+```
+
+### Use Typed Keys
+
+```kotlin
+companion object {
+    private val STRING_KEY = stringPreferencesKey("string")
+    private val INT_KEY = intPreferencesKey("int")
+    private val BOOLEAN_KEY = booleanPreferencesKey("bool")
+    private val LONG_KEY = longPreferencesKey("long")
+    private val FLOAT_KEY = floatPreferencesKey("float")
+    private val DOUBLE_KEY = doublePreferencesKey("double")
+}
+```
+
+## Error Handling
+
+### Read Errors
+
+```kotlin
+val data: Flow<String> = context.dataStore.data
+    .catch { exception ->
+        if (exception is IOException) {
+            Log.e("DataStore", "Error reading preferences", exception)
+            emit(emptyPreferences())
+        } else {
+            throw exception
+        }
+    }
+    .map { prefs -> prefs[KEY] ?: "" }
+```
+
+### Write Errors
+
+```kotlin
+suspend fun saveData(value: String) {
+    try {
+        context.dataStore.edit { prefs ->
+            prefs[KEY] = value
+        }
+    } catch (e: IOException) {
+        Log.e("DataStore", "Error writing preferences", e)
+    }
+}
+```
+
+## Testing DataStores
+
+### Unit Test Example
+
+```kotlin
+@RunWith(AndroidJUnit4::class)
+class AuthDataStoreTest {
+    
+    private lateinit var context: Context
+    private lateinit var dataStore: AuthDataStore
+    
+    @Before
+    fun setup() {
+        context = InstrumentationRegistry.getInstrumentation().targetContext
+        dataStore = AuthDataStore(context)
+    }
+    
+    @After
+    fun teardown() = runTest {
+        // Clear DataStore after each test
+        context.authDataStore.edit { it.clear() }
+    }
+    
+    @Test
+    fun saveUser_storesEmailAndRole() = runTest {
+        // Arrange
+        val email = "test@example.com"
+        val role = "USUARIO"
+        
+        // Act
+        dataStore.saveUser(email, role)
+        
+        // Assert
+        val savedEmail = dataStore.email.first()
+        val savedRole = dataStore.role.first()
+        
+        assertEquals(email, savedEmail)
+        assertEquals(role, savedRole)
+    }
+    
+    @Test
+    fun email_returnsEmptyStringWhenNotSet() = runTest {
+        // Act
+        val email = dataStore.email.first()
+        
+        // Assert
+        assertEquals("", email)
+    }
+}
+```
+
+## Comparison: DataStore vs SharedPreferences
+
+| Feature | DataStore | SharedPreferences |
+|---------|-----------|-------------------|
+| API | Coroutines + Flow | Synchronous |
+| Type Safety | Type-safe keys | String keys |
+| Threading | Safe by design | Requires locking |
+| Transactions | Atomic | Manual |
+| Error Handling | Exceptions in Flow | No error handling |
+| Performance | Optimized | Can block UI |
+| Recommended | ✅ Yes | ❌ Deprecated |
+
+<Warning>
+  **Don't use SharedPreferences in new code**. Always use DataStore for new features.
+</Warning>
+
+## Common Patterns
+
+### Store Complex Data
+
+```kotlin
+// Option 1: Serialize to JSON
+suspend fun saveUser(user: User) {
+    val json = Gson().toJson(user)
+    context.dataStore.edit { prefs ->
+        prefs[USER_KEY] = json
+    }
+}
+
+val user: Flow<User?> = context.dataStore.data.map { prefs ->
+    prefs[USER_KEY]?.let { Gson().fromJson(it, User::class.java) }
+}
+
+// Option 2: Use Proto DataStore (more efficient)
+// See: https://developer.android.com/topic/libraries/architecture/datastore#proto-datastore
+```
+
+### Multi-User Data
+
+```kotlin
+// Dynamic keys per user
+private fun keyForUser(userId: String) = stringPreferencesKey("data_$userId")
+
+suspend fun saveDataForUser(userId: String, data: String) {
+    context.dataStore.edit { prefs ->
+        prefs[keyForUser(userId)] = data
+    }
+}
+```
+
+### Clear All Data
+
+```kotlin
+suspend fun clearAll() {
+    context.dataStore.edit { prefs ->
+        prefs.clear()
+    }
+}
+```
+
+## Performance Tips
+
+<Note>
+  **Minimize Writes**: DataStore writes are atomic but can be slow. Batch updates when possible.
+</Note>
+
+<Note>
+  **Use Proto DataStore for Large Data**: For complex objects, use Proto DataStore instead of Preferences DataStore.
+</Note>
+
+<Note>
+  **Don't Store Large Strings**: For files or large data, use File APIs instead.
+</Note>
+
+## Next Steps
+
+- Learn about [ViewModels](/development/components/viewmodels) that use DataStores
+- Explore [Screens](/development/components/screens) for UI integration
+- Read [Testing Guide](/development/testing) for DataStore testing

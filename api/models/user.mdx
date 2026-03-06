@@ -1,0 +1,288 @@
+---
+title: Usuario Model
+description: User account data structure
+---
+
+The Usuario model represents a user account in RegistroX, including authentication credentials and role information.
+
+## Data Structure
+
+### Usuario
+
+```kotlin
+data class Usuario(
+    val id: Long? = null,
+    val email: String,
+    val password: String? = null,
+    val rol: Rol
+)
+```
+
+<ResponseField name="id" type="long">
+  Unique user identifier. Nullable for new users before creation, assigned by backend.
+</ResponseField>
+
+<ResponseField name="email" type="string" required>
+  User's email address. Must be unique across all users. Used for login identification.
+</ResponseField>
+
+<ResponseField name="password" type="string">
+  User's password. Nullable - typically omitted in API responses for security. Only sent during registration and stored securely on backend.
+</ResponseField>
+
+<ResponseField name="rol" type="Rol" required>
+  User's role object defining access permissions.
+</ResponseField>
+
+### Rol
+
+```kotlin
+data class Rol(
+    val id: Long? = null,
+    val nombre: String? = null
+)
+```
+
+<ResponseField name="id" type="long">
+  Role identifier:
+  - `1` = TRABAJADOR (Worker/Admin)
+  - `2` = USUARIO (Customer)
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Role name:
+  - `"TRABAJADOR"` - Full access to ticket management
+  - `"USUARIO"` - Standard customer access
+</ResponseField>
+
+## Related Models
+
+### User (Simplified)
+
+```kotlin
+data class User(
+    val id: Long = 0,
+    val email: String,
+    val role: Role
+)
+```
+
+Simplified user model used in some parts of the application.
+
+### Role (Enum)
+
+```kotlin
+enum class Role {
+    TRABAJADOR,
+    USUARIO
+}
+```
+
+Enum representation of user roles.
+
+### ImagenPerfil
+
+```kotlin
+data class ImagenPerfil(
+    val id: Long? = null,
+    val imageUrl: String,
+    val usuario: Usuario
+)
+```
+
+<ResponseField name="id" type="long">
+  Image identifier
+</ResponseField>
+
+<ResponseField name="imageUrl" type="string" required>
+  URL or path to the profile image file
+</ResponseField>
+
+<ResponseField name="usuario" type="Usuario" required>
+  Associated user object (full Usuario model)
+</ResponseField>
+
+## Usage Examples
+
+### Creating a New User
+
+```kotlin
+// Create USUARIO role user
+val usuarioRole = Rol(id = 2, nombre = "USUARIO")
+val newUser = Usuario(
+    email = "cliente@example.com",
+    password = "securePassword123",
+    rol = usuarioRole
+)
+
+val response = api.createUsuario(newUser)
+```
+
+### Creating a Worker User
+
+```kotlin
+// Create TRABAJADOR role user
+val trabajadorRole = Rol(id = 1, nombre = "TRABAJADOR")
+val newWorker = Usuario(
+    email = "admin@registrox.cl",
+    password = "adminPassword456",
+    rol = trabajadorRole
+)
+
+val response = api.createUsuario(newWorker)
+```
+
+### Role-Based Logic
+
+```kotlin
+fun isWorker(usuario: Usuario): Boolean {
+    return usuario.rol.id == 1L || 
+           usuario.rol.nombre == "TRABAJADOR" ||
+           usuario.email.endsWith("@registrox.cl")
+}
+
+fun canManageTickets(usuario: Usuario): Boolean {
+    return isWorker(usuario)
+}
+
+fun canPurchaseTickets(usuario: Usuario): Boolean {
+    return true // All users can purchase
+}
+```
+
+### Handling User Responses
+
+```kotlin
+// API response omits password for security
+val response = api.getUsuarios()
+if (response.isSuccessful) {
+    val usuarios = response.body() ?: emptyList()
+    usuarios.forEach { usuario ->
+        println("User: ${usuario.email}")
+        println("Role: ${usuario.rol.nombre}")
+        println("ID: ${usuario.id}")
+        // password field will be null in responses
+    }
+}
+```
+
+## Role Assignment Logic
+
+The application automatically assigns roles based on email domain:
+
+```kotlin
+fun determineRole(email: String): Rol {
+    return if (email.endsWith("@registrox.cl")) {
+        Rol(id = 1, nombre = "TRABAJADOR")
+    } else {
+        Rol(id = 2, nombre = "USUARIO")
+    }
+}
+
+// Usage in registration
+suspend fun register(email: String, password: String): Boolean {
+    val rol = determineRole(email)
+    val newUser = Usuario(
+        email = email,
+        password = password,
+        rol = rol
+    )
+    
+    val response = api.createUsuario(newUser)
+    return response.isSuccessful
+}
+```
+
+## Validation Rules
+
+### Email Validation
+
+```kotlin
+fun isValidEmail(email: String): Boolean {
+    val emailPattern = "[a-zA-Z0-9._-]+@[a-z]+\\.+[a-z]+"
+    return email.matches(emailPattern.toRegex())
+}
+```
+
+### Password Requirements
+
+```kotlin
+fun isValidPassword(password: String): Boolean {
+    return password.length >= 6 // Minimum 6 characters
+}
+
+fun validateUserInput(email: String, password: String): String? {
+    return when {
+        email.isEmpty() -> "Email es requerido"
+        !isValidEmail(email) -> "Email inválido"
+        password.isEmpty() -> "Contraseña es requerida"
+        !isValidPassword(password) -> "Contraseña debe tener al menos 6 caracteres"
+        else -> null // Valid
+    }
+}
+```
+
+## Security Considerations
+
+<Warning>
+  The password field should never be logged or displayed in the UI. Always handle passwords securely.
+</Warning>
+
+```kotlin
+// ❌ NEVER do this
+Log.d("User", "User data: $usuario") // May expose password
+
+// ✅ DO this instead
+Log.d("User", "User logged in: ${usuario.email}, Role: ${usuario.rol.nombre}")
+
+// ✅ Or create a safe toString method
+fun Usuario.toSafeString(): String {
+    return "Usuario(id=$id, email=$email, rol=${rol.nombre})"
+}
+```
+
+## Data Storage
+
+### Storing User Session
+
+```kotlin
+// Using DataStore for local storage
+class AuthDataStore(private val context: Context) {
+    private val dataStore = context.dataStore
+    
+    suspend fun saveUser(usuario: Usuario) {
+        dataStore.edit { preferences ->
+            preferences[USER_ID_KEY] = usuario.id ?: 0L
+            preferences[USER_EMAIL_KEY] = usuario.email
+            preferences[USER_ROLE_ID_KEY] = usuario.rol.id ?: 2L
+            preferences[USER_ROLE_NAME_KEY] = usuario.rol.nombre ?: "USUARIO"
+            // NOTE: Never store password locally
+        }
+    }
+    
+    fun getUser(): Flow<Usuario?> = dataStore.data.map { preferences ->
+        val id = preferences[USER_ID_KEY]
+        val email = preferences[USER_EMAIL_KEY]
+        val roleId = preferences[USER_ROLE_ID_KEY]
+        val roleName = preferences[USER_ROLE_NAME_KEY]
+        
+        if (email != null) {
+            Usuario(
+                id = id,
+                email = email,
+                password = null, // Never stored
+                rol = Rol(id = roleId, nombre = roleName)
+            )
+        } else {
+            null
+        }
+    }
+}
+```
+
+## Related Endpoints
+
+- [GET /api/v1/usuarios](/api/authentication#get-all-users) - Retrieve all users
+- [POST /api/v1/usuarios](/api/authentication#create-user) - Create new user
+- [GET /api/v1/imagenes](/api/authentication#get-profile-images) - Get profile images
+- [POST /api/v1/imagenes/upload](/api/authentication#upload-profile-image) - Upload profile image

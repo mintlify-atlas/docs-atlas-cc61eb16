@@ -1,0 +1,428 @@
+---
+title: 'User Roles'
+description: 'Understand how RegistroX implements role-based access control for different user types'
+---
+
+## Overview
+
+RegistroX implements a role-based access control (RBAC) system with two distinct user roles: USUARIO (regular user) and TRABAJADOR (worker). These roles determine available features, navigation options, and UI elements throughout the application.
+
+## Role Enum
+
+The role system is defined by a simple enum:
+
+```kotlin Role.kt
+package com.example.registrox_proyecto.data.model
+
+enum class Role {
+    TRABAJADOR,
+    USUARIO
+}
+```
+
+## User Data Model
+
+The User model associates roles with user accounts:
+
+```kotlin User.kt
+data class User(
+    val id: Long = 0,
+    val email: String,
+    val role: Role
+)
+```
+
+## Role Assignment
+
+Roles are assigned during login based on the user's email domain:
+
+```kotlin AuthRepository.kt
+suspend fun register(email: String, password: String): Boolean {
+    return try {
+        val rol = if (email.endsWith("@registrox.cl"))
+            Rol(id = 1, nombre = "TRABAJADOR")
+        else
+            Rol(id = 2, nombre = "USUARIO")
+
+        val nuevoUsuario = Usuario(
+            email = email,
+            password = password,
+            rol = rol
+        )
+
+        val response = withContext(Dispatchers.IO) {
+            RetrofitInstance.api.createUsuario(nuevoUsuario)
+        }
+
+        response.isSuccessful
+    } catch (e: Exception) {
+        false
+    }
+}
+```
+
+<Info>
+Users with @registrox.cl email addresses are automatically assigned the TRABAJADOR role.
+</Info>
+
+## Role Mapping During Login
+
+The LoginViewModel maps API roles to the enum:
+
+```kotlin LoginViewModel.kt
+fun login() {
+    viewModelScope.launch {
+        _isLoading.value = true
+        delay(800)
+
+        try {
+            val email = _formState.value.email.trim()
+            val password = _formState.value.password
+
+            val usuarioAPI = authRepository.login(email, password)
+
+            if (usuarioAPI != null) {
+                val roleEnum =
+                    if (usuarioAPI.rol.id?.toInt() == 1) Role.TRABAJADOR else Role.USUARIO
+
+                justLoggedIn = true
+
+                _user.value = User(
+                    id = usuarioAPI.id ?: 0L,
+                    email = usuarioAPI.email,
+                    role = roleEnum
+                )
+
+                authDataStore.saveUser(usuarioAPI.email, roleEnum.name)
+            }
+        } catch (e: Exception) {
+            _formState.update { it.copy(loginError = "Error: ${e.localizedMessage}") }
+        }
+
+        _isLoading.value = false
+    }
+}
+```
+
+## Role-Based Navigation
+
+The bottom navigation bar adapts based on user role:
+
+```kotlin MainActivity.kt
+val bottomItems = listOf(BottomNavItem.Home, BottomNavItem.QR, BottomNavItem.Profile) +
+        if (user?.role == Role.TRABAJADOR)
+            listOf(BottomNavItem.Scan) else emptyList()
+
+Scaffold(
+    bottomBar = {
+        if (!hideBottomBar && user != null) {
+            BottomBar(
+                navController = navController,
+                items = bottomItems,
+                userRole = user!!.role
+            )
+        }
+    }
+) { padding ->
+    NavGraph(
+        navController = navController,
+        carritoViewModel = carritoViewModel,
+        loginViewModel = loginViewModel,
+        registerViewModel = registerViewModel,
+        profileViewModel = profileViewModel,
+        entradasApiViewModel = entradasApiViewModel,
+        comprasViewModel = comprasViewModel,
+        modifier = Modifier.padding(padding)
+    )
+}
+```
+
+<Note>
+The Scan navigation item only appears for TRABAJADOR users.
+</Note>
+
+## Role-Based Route Protection
+
+Certain routes are protected and validate user roles:
+
+```kotlin NavGraph.kt
+composable(Routes.TRABAJADOR) {
+    val current = user
+    if (current?.role == Role.TRABAJADOR)
+        HomeTrabajadorScreen(
+            onBackClick = { navController.navigate(Routes.HOME) },
+            carritoViewModel = carritoViewModel
+        )
+    else {
+        LaunchedEffect(Unit) {
+            navController.navigate(Routes.HOME) {
+                popUpTo(Routes.TRABAJADOR) { inclusive = true }
+            }
+        }
+    }
+}
+```
+
+<Warning>
+Users without the TRABAJADOR role are automatically redirected away from worker-only screens.
+</Warning>
+
+## Role-Based Top Bar
+
+The top bar displays different content based on the active route and user role:
+
+```kotlin MainActivity.kt
+Scaffold(
+    topBar = {
+        if (!hideTopBar && user != null) {
+            when (currentRoute) {
+                Routes.HOME -> HomeTopBar(
+                    carritoCount = carritoViewModel.carrito.size,
+                    onCarritoClick = { navController.navigate(Routes.ENTRADAS) }
+                )
+                Routes.TRABAJADOR -> TrabajadorTopBar {
+                    loginViewModel.logout()
+                    navController.navigate(Routes.LOGIN) {
+                        popUpTo(Routes.HOME) { inclusive = true }
+                    }
+                }
+                else -> DefaultTopBar(title = "RegistroX")
+            }
+        }
+    }
+)
+```
+
+## Feature Comparison
+
+<CardGroup cols={2}>
+  <Card title="USUARIO Features" icon="user">
+    - Browse and search tickets
+    - Add items to shopping cart
+    - Purchase tickets
+    - View purchased tickets with QR codes
+    - Manage profile
+  </Card>
+  
+  <Card title="TRABAJADOR Features" icon="user-tie">
+    - All USUARIO features
+    - Access QR scanner
+    - Validate ticket entries
+    - Mark tickets as used
+    - View worker dashboard
+  </Card>
+</CardGroup>
+
+## Bottom Navigation Items
+
+The BottomNavItem sealed class defines navigation options:
+
+```kotlin BottomNavItem.kt
+sealed class BottomNavItem(
+    val title: String,
+    val icon: ImageVector,
+    val route: String
+) {
+    object Home : BottomNavItem(
+        title = "Inicio",
+        icon = Icons.Default.Home,
+        route = Routes.HOME
+    )
+    
+    object QR : BottomNavItem(
+        title = "Mis QR",
+        icon = Icons.Default.QrCode,
+        route = Routes.ENTRADAS
+    )
+    
+    object Profile : BottomNavItem(
+        title = "Perfil",
+        icon = Icons.Default.Person,
+        route = Routes.PROFILE
+    )
+    
+    object Scan : BottomNavItem(
+        title = "Escanear",
+        icon = Icons.Default.Scanner,
+        route = Routes.TRABAJADOR
+    )
+}
+```
+
+## Role Persistence
+
+User roles are persisted in DataStore:
+
+```kotlin LoginViewModel.kt
+init {
+    viewModelScope.launch {
+        val email = authDataStore.email.first() ?: ""
+        val role = authDataStore.role.first() ?: ""
+
+        if (email.isNotBlank() && role.isNotBlank()) {
+            _user.value = User(
+                id = 0L,
+                email = email,
+                role = if (role == "TRABAJADOR") Role.TRABAJADOR else Role.USUARIO
+            )
+        }
+    }
+}
+```
+
+<Info>
+Roles are stored as strings in DataStore and converted back to the enum on app restart.
+</Info>
+
+## BottomBar Component
+
+The BottomBar component adapts its items based on user role:
+
+```kotlin BottomBar.kt
+@Composable
+fun BottomBar(
+    navController: NavController,
+    items: List<BottomNavItem>,
+    userRole: Role
+) {
+    NavigationBar {
+        val currentRoute = navController.currentBackStackEntryAsState()
+            .value?.destination?.route
+
+        items.forEach { item ->
+            NavigationBarItem(
+                selected = currentRoute == item.route,
+                onClick = {
+                    navController.navigate(item.route) {
+                        popUpTo(navController.graph.startDestinationId) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                icon = { Icon(item.icon, contentDescription = item.title) },
+                label = { Text(item.title) }
+            )
+        }
+    }
+}
+```
+
+## Worker Dashboard
+
+Workers have access to a dedicated dashboard (HomeTrabajadorScreen):
+
+```kotlin NavGraph.kt
+composable(Routes.TRABAJADOR) {
+    val current = user
+    if (current?.role == Role.TRABAJADOR)
+        HomeTrabajadorScreen(
+            onBackClick = { navController.navigate(Routes.HOME) },
+            carritoViewModel = carritoViewModel
+        )
+}
+```
+
+## Role-Based UI Elements
+
+UI elements can be conditionally displayed based on role:
+
+```kotlin
+if (user?.role == Role.TRABAJADOR) {
+    Button(onClick = { /* Worker-only action */ }) {
+        Text("Validar Entrada")
+    }
+}
+```
+
+## API Role Structure
+
+The backend API uses a Rol model:
+
+```kotlin Usuario.kt
+data class Rol(
+    val id: Long?,
+    val nombre: String
+)
+
+data class Usuario(
+    val id: Long? = null,
+    val email: String,
+    val password: String,
+    val rol: Rol,
+    val imagenPerfil: ImagenPerfil? = null
+)
+```
+
+## Session Management
+
+Role information is cleared on logout:
+
+```kotlin LoginViewModel.kt
+fun logout() {
+    viewModelScope.launch {
+        authDataStore.saveUser("", "")
+        _user.value = null
+        justLoggedIn = false
+        _formState.value = LoginFormState()
+    }
+}
+```
+
+## Role Validation Flow
+
+<Steps>
+  <Step title="User Logs In">
+    Credentials are validated against the backend API.
+  </Step>
+
+  <Step title="Role Retrieved">
+    The API returns user data including role ID (1 for TRABAJADOR, 2 for USUARIO).
+  </Step>
+
+  <Step title="Role Mapped">
+    The role ID is mapped to the Role enum in the ViewModel.
+  </Step>
+
+  <Step title="Role Persisted">
+    The role is saved to DataStore for session persistence.
+  </Step>
+
+  <Step title="UI Updates">
+    Navigation items and screens adapt based on the user's role.
+  </Step>
+</Steps>
+
+## Best Practices
+
+1. **Always validate roles server-side** - Client-side validation is for UX only
+2. **Use enum types** for type safety instead of string comparisons
+3. **Protect sensitive routes** with role checks in navigation
+4. **Persist roles securely** using DataStore or encrypted preferences
+5. **Clear role data on logout** to prevent unauthorized access
+6. **Provide clear visual indicators** of role-specific features
+7. **Test both roles thoroughly** during development
+
+## Security Considerations
+
+<Warning>
+Never rely solely on client-side role validation. Always implement server-side authorization checks for sensitive operations.
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="Client-Side" icon="mobile">
+    Use roles to control UI visibility and navigation for better UX.
+  </Card>
+  
+  <Card title="Server-Side" icon="server">
+    Enforce role-based permissions for all API endpoints and operations.
+  </Card>
+</CardGroup>
+
+## Related Documentation
+
+- [Authentication System](/features/authentication) - Learn about user authentication
+- [QR Scanning](/features/qr-scanning) - Worker-only scanning features
+- [Navigation](/architecture/navigation) - App navigation structure
+- [API Integration](/api/users) - User and role API endpoints

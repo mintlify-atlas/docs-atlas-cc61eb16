@@ -1,0 +1,343 @@
+---
+title: 'Ticket Browsing'
+description: 'Explore how users can browse, search, and view event tickets in RegistroX'
+---
+
+## Overview
+
+The ticket browsing feature allows users to explore available event tickets, search by title, and view detailed information about each event. The HomeScreen serves as the main browsing interface with real-time data synchronization from the backend API.
+
+## Home Screen Architecture
+
+The HomeScreen is the primary interface for ticket browsing:
+
+```kotlin HomeScreen.kt
+@Composable
+fun HomeScreen(
+    navController: NavController,
+    carritoViewModel: CarritoViewModel,
+    viewModel: EntradasApiViewModel = EntradasApiViewModel()
+) {
+    var searchText by remember { mutableStateOf("") }
+
+    val entradas by viewModel.entradas.collectAsStateWithLifecycle()
+    val mensaje by viewModel.mensaje.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        val hasInternet = NetworkUtils.isNetworkAvailable(context)
+        viewModel.cargarEntradas(hasInternet)
+    }
+}
+```
+
+## Search Functionality
+
+<Steps>
+  <Step title="Search Input">
+    Users can search for tickets using a text field at the top of the screen.
+    
+    ```kotlin HomeScreen.kt
+    OutlinedTextField(
+        value = searchText,
+        onValueChange = { searchText = it },
+        placeholder = { Text("Buscar entradas...") },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        singleLine = true
+    )
+    ```
+  </Step>
+
+  <Step title="Real-time Filtering">
+    The search filters tickets in real-time based on title matching.
+    
+    ```kotlin HomeScreen.kt
+    val entradasFiltradas = remember(entradas, searchText) {
+        if (searchText.isBlank()) entradas
+        else entradas.filter {
+            it.titulo.contains(searchText, ignoreCase = true)
+        }
+    }
+    ```
+  </Step>
+
+  <Step title="Results Display">
+    Filtered results are displayed in a scrollable list using LazyColumn.
+    
+    ```kotlin HomeScreen.kt
+    LazyColumn(modifier = Modifier.weight(1f)) {
+        items(entradasFiltradas) { entrada ->
+            EntradaCard(
+                entrada = entrada,
+                onAgregar = { carritoViewModel.agregar(it) }
+            )
+        }
+    }
+    ```
+  </Step>
+</Steps>
+
+## Loading States
+
+The HomeScreen handles three distinct states:
+
+<Accordion title="Empty State with Message">
+  When no tickets are available or an error occurs:
+  
+  ```kotlin HomeScreen.kt
+  when {
+      entradas.isEmpty() && mensaje.isNotEmpty() -> {
+          Box(
+              modifier = Modifier.fillMaxSize(),
+              contentAlignment = Alignment.Center
+          ) {
+              Text(
+                  text = mensaje,
+                  style = MaterialTheme.typography.bodyLarge
+              )
+          }
+      }
+  }
+  ```
+</Accordion>
+
+<Accordion title="Loading State">
+  While tickets are being fetched from the API:
+  
+  ```kotlin HomeScreen.kt
+  entradasFiltradas.isEmpty() -> {
+      Box(
+          modifier = Modifier.fillMaxSize(),
+          contentAlignment = Alignment.Center
+      ) {
+          CircularProgressIndicator()
+      }
+  }
+  ```
+</Accordion>
+
+<Accordion title="Success State">
+  When tickets are successfully loaded and displayed in a scrollable list.
+</Accordion>
+
+## Entradas API Service
+
+Ticket data is fetched from the backend using Retrofit:
+
+```kotlin EntradasApiService.kt
+interface EntradasApiService {
+    @GET("api/v1/entradas")
+    suspend fun getEntradas(): Response<List<Entrada>>
+
+    @PATCH("api/v1/entradas/usar/{codigoQR}")
+    suspend fun marcarEntradaUsada(@Path("codigoQR") codigoQR: String): Response<Map<String, String>>
+}
+```
+
+<Note>
+The API service uses coroutines for asynchronous network calls and returns Response objects for proper error handling.
+</Note>
+
+## Entrada Data Model
+
+Each ticket is represented by the Entrada model:
+
+```kotlin Entrada.kt
+data class Entrada(
+    val id: Long?,
+    val titulo: String,
+    val descripcion: String,
+    val precio: Double,
+    val lugar: String,
+    val fecha: String,
+    val hora: String,
+    val cantidad: Int = 1,
+    val imageUrl: String? = null
+)
+```
+
+## Ticket Card Component
+
+Tickets are displayed using the EntradaCard composable:
+
+```kotlin EntradaCard.kt
+@Composable
+fun EntradaCard(
+    entrada: Entrada,
+    onAgregar: (Entrada) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(8.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = entrada.titulo,
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = entrada.lugar,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = "${entrada.fecha} - ${entrada.hora}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "${entrada.precio} $",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = { onAgregar(entrada) },
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text("Agregar al carrito")
+            }
+        }
+    }
+}
+```
+
+## Cart Integration
+
+The browsing interface integrates directly with the shopping cart:
+
+```kotlin HomeScreen.kt
+if (carritoViewModel.carrito.isNotEmpty()) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Button(
+            onClick = {
+                carritoViewModel.comprar()
+                navController.navigate(Routes.ENTRADAS) {
+                    popUpTo(Routes.HOME) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            },
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Text("Comprar (${carritoViewModel.carrito.size})")
+        }
+
+        Button(
+            onClick = { carritoViewModel.limpiar() },
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.secondary
+            )
+        ) {
+            Text("Eliminar")
+        }
+    }
+}
+```
+
+<Info>
+Cart buttons only appear when items are added, providing a clean interface when browsing.
+</Info>
+
+## Network Handling
+
+The app checks network availability before loading tickets:
+
+```kotlin HomeScreen.kt
+LaunchedEffect(Unit) {
+    val hasInternet = NetworkUtils.isNetworkAvailable(context)
+    viewModel.cargarEntradas(hasInternet)
+}
+```
+
+## Internet Guard Protection
+
+All browsing functionality is protected by the InternetGuard component:
+
+```kotlin HomeScreen.kt
+InternetGuard {
+    Column(
+        modifier = Modifier
+            .padding(padding)
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        // Browsing interface
+    }
+}
+```
+
+<Warning>
+If internet connectivity is lost while browsing, the InternetGuard will display an overlay preventing further interactions until connectivity is restored.
+</Warning>
+
+## Navigation Integration
+
+The HomeScreen integrates with the bottom navigation bar:
+
+```kotlin MainActivity.kt
+val bottomItems = listOf(BottomNavItem.Home, BottomNavItem.QR, BottomNavItem.Profile) +
+        if (user?.role == Role.TRABAJADOR)
+            listOf(BottomNavItem.Scan) else emptyList()
+```
+
+## Performance Optimization
+
+<CardGroup cols={2}>
+  <Card title="LazyColumn" icon="list">
+    Uses LazyColumn for efficient rendering of large ticket lists with on-demand composition.
+  </Card>
+  
+  <Card title="Remember State" icon="memory">
+    Search filtering uses `remember` to prevent unnecessary recomposition on each keystroke.
+  </Card>
+  
+  <Card title="StateFlow Collection" icon="stream">
+    Observes ViewModel state using collectAsStateWithLifecycle for lifecycle-aware updates.
+  </Card>
+  
+  <Card title="Network Caching" icon="database">
+    Tickets can be cached locally using DataStore for offline browsing.
+  </Card>
+</CardGroup>
+
+## Top Bar Integration
+
+The HomeScreen features a custom top bar showing cart count:
+
+```kotlin MainActivity.kt
+when (currentRoute) {
+    Routes.HOME -> HomeTopBar(
+        carritoCount = carritoViewModel.carrito.size,
+        onCarritoClick = { navController.navigate(Routes.ENTRADAS) }
+    )
+}
+```
+
+## Best Practices
+
+1. **Implement search debouncing** for better performance with large datasets
+2. **Cache ticket images** to reduce network requests
+3. **Handle empty states gracefully** with helpful messages
+4. **Use LazyColumn** for lists with many items
+5. **Provide visual feedback** when adding items to cart
+6. **Check network status** before API calls
+
+## Related Documentation
+
+- [Shopping Cart](/features/shopping-cart) - Learn about cart management
+- [API Integration](/api/tickets) - Ticket API endpoints
+- [Data Models](/architecture/data-models) - Entrada data structure

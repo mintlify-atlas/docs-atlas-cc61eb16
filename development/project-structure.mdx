@@ -1,0 +1,431 @@
+---
+title: 'Project Structure'
+description: 'Understand the organization and architecture of RegistroX codebase'
+---
+
+## Overview
+
+RegistroX follows a clean **MVVM (Model-View-ViewModel)** architecture with a modular package structure. The codebase is organized into logical layers for maintainability and scalability.
+
+```
+app/src/main/java/com/example/registrox_proyecto/
+├── data/                    # Data layer
+│   ├── datastore/          # Local persistence
+│   ├── model/              # Data models
+│   ├── remote/             # API services
+│   ├── repository/         # Repository pattern
+│   └── scannerqr/          # QR scanner logic
+├── navigation/              # Navigation configuration
+├── ui/                      # UI layer
+│   ├── components/         # Reusable UI components
+│   ├── screens/            # Screen composables
+│   ├── theme/              # Material 3 theming
+│   └── viewmodel/          # ViewModels
+├── utils/                   # Utility functions
+└── MainActivity.kt          # App entry point
+```
+
+## Architecture Layers
+
+RegistroX implements a three-layer architecture:
+
+<Steps>
+  <Step title="UI Layer (Presentation)">
+    Contains screens, components, and ViewModels. Built entirely with **Jetpack Compose**.
+    
+    - **Screens**: Full-page composables (`LoginScreen`, `HomeScreen`, etc.)
+    - **Components**: Reusable UI elements (`EntradaCard`, `BottomBar`, etc.)
+    - **ViewModels**: State management and business logic
+  </Step>
+
+  <Step title="Domain Layer (Business Logic)">
+    Repositories handle business logic and act as a single source of truth.
+    
+    - **AuthRepository**: Authentication logic
+    - **ComprasRepository**: Purchase management
+    - **EntradasRepository**: Ticket management
+    - **UsuarioRepository**: User data operations
+  </Step>
+
+  <Step title="Data Layer">
+    Manages data sources: remote APIs and local storage.
+    
+    - **Remote**: Retrofit API services
+    - **DataStore**: Encrypted local preferences
+    - **Models**: Data classes representing entities
+  </Step>
+</Steps>
+
+## Package Organization
+
+### 📁 data/
+
+The data layer contains all data-related code:
+
+#### datastore/
+
+Local persistence using **DataStore Preferences** (replacement for SharedPreferences):
+
+- `AuthDataStore.kt`: Stores user authentication state
+- `EntradasDataStore.kt`: Caches user tickets locally
+- `ProfileDataStore.kt`: Stores profile image URI
+
+<Note>
+  DataStore provides type-safe, asynchronous data storage with Flow-based APIs.
+</Note>
+
+#### model/
+
+Data classes representing domain entities:
+
+```kotlin
+data/model/
+├── User.kt              # User authentication model
+├── Usuario.kt           # API user entity
+├── Role.kt              # User roles (USUARIO, TRABAJADOR)
+├── Entrada.kt           # Ticket/entry model
+├── Compra.kt            # Purchase transaction
+├── CompraEntrada.kt     # Purchase-entry relationship
+├── LoginFormState.kt    # Login form state
+└── RegisterFormState.kt # Register form state
+```
+
+#### remote/
+
+Retrofit API service definitions:
+
+- `RetrofitInstance.kt`: Singleton Retrofit client
+- `UsuarioApiService.kt`: User endpoints
+- `EntradasApiService.kt`: Ticket endpoints
+- `ComprasApiService.kt`: Purchase endpoints
+
+#### repository/
+
+Repository pattern for data operations:
+
+- `AuthRepository.kt`: Login, register, logout
+- `ComprasRepository.kt`: Purchase CRUD operations
+- `EntradasRepository.kt`: Ticket operations
+- `UsuarioRepository.kt`: User profile management
+
+### 📁 navigation/
+
+Navigation configuration using **Navigation Compose**:
+
+```kotlin
+navigation/
+├── Routes.kt            # Route constants
+├── NavGraph.kt          # Navigation graph definition
+└── BottomNavItem.kt     # Bottom nav items
+```
+
+**Routes** (from `Routes.kt:3-15`):
+
+```kotlin
+object Routes {
+    const val OTP = "otp"
+    const val LOGIN = "login"
+    const val HOME = "home"
+    const val ENTRADAS = "entradas"
+    const val REGISTER = "register"
+    const val PROFILE = "profile"
+    const val DETALLE = "detalle/{entradaId}"
+    const val TRABAJADOR = "trabajador"
+    const val COMPRAS = "compras"
+}
+```
+
+### 📁 ui/
+
+The UI layer contains all Compose-based UI code:
+
+#### screens/
+
+Full-screen composables:
+
+```
+ui/screens/
+├── LoginScreen.kt
+├── RegisterScreen.kt
+├── OtpScreen.kt
+├── HomeScreen.kt
+├── EntradaScreen.kt
+├── DetalleEntradaScreen.kt
+├── ComprasScreen.kt
+├── ProfileScreen.kt
+├── HomeTrabajadorScreen.kt
+└── ScannerScreen.kt
+```
+
+#### components/
+
+Reusable UI components:
+
+```
+ui/components/
+├── bottombar/
+│   └── BottomBar.kt
+├── topbar/
+│   └── TopBar.kt
+├── cards/
+│   ├── EntradaCard.kt
+│   └── TicketCard.kt
+└── Net/
+    ├── InternetGuard.kt
+    └── NoInternetOverlay.kt
+```
+
+<Note>
+  **InternetGuard** is a composable that wraps screens and shows a "No Internet" overlay when offline.
+</Note>
+
+#### viewmodel/
+
+ViewModels for state management:
+
+```
+ui/viewmodel/
+├── LoginViewModel.kt
+├── RegisterViewModel.kt
+├── CarritoViewModel.kt
+├── ComprasViewModel.kt
+├── EntradasApiViewModel.kt
+├── ProfileViewModel.kt
+├── ScannerViewModel.kt
+└── UsuarioViewModel.kt
+```
+
+#### theme/
+
+Material 3 theming:
+
+```
+ui/theme/
+├── Color.kt
+├── Theme.kt
+└── Type.kt
+```
+
+### 📁 utils/
+
+Utility functions and helpers:
+
+- `NetworkUtils.kt`: Network connectivity checks
+- Image conversion utilities
+- Extension functions
+
+### 📁 androidTest/
+
+Instrumented tests (UI tests):
+
+```
+androidTest/java/com/example/registrox_proyecto/
+├── ui/
+│   ├── components/
+│   │   ├── bottombar/BottomBarTest.kt
+│   │   ├── cards/EntradaCardTest.kt
+│   │   └── topbar/TopBarTest.kt
+│   └── screens/
+│       ├── LoginScreenTest.kt
+│       ├── HomeScreenTest.kt
+│       ├── RegisterScreenTest.kt
+│       └── ...
+└── ExampleInstrumentedTest.kt
+```
+
+## Configuration Files
+
+### build.gradle.kts (Project Level)
+
+Defines plugins and project-wide configuration:
+
+```kotlin
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+}
+```
+
+### build.gradle.kts (App Level)
+
+Defines app configuration, dependencies, and build types.
+
+<Accordion title="View Key Configuration">
+```kotlin
+android {
+    namespace = "com.example.registrox_proyecto"
+    compileSdk = 36
+    
+    defaultConfig {
+        applicationId = "com.example.registrox_proyecto"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    
+    kotlinOptions {
+        jvmTarget = "11"
+    }
+    
+    buildFeatures {
+        compose = true
+    }
+}
+```
+</Accordion>
+
+### gradle.properties
+
+Gradle configuration:
+
+```properties
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=official
+android.nonTransitiveRClass=true
+```
+
+### settings.gradle.kts
+
+Defines project modules and dependency resolution:
+
+```kotlin
+rootProject.name = "RegistroX Proyecto"
+include(":app")
+```
+
+## Entry Point: MainActivity.kt
+
+The app entry point at `MainActivity.kt:34-71` sets up:
+
+1. **Permission requests** (Camera, Location, Storage)
+2. **Compose theme** (`RegistroXProyectoTheme`)
+3. **App composition** (`RegistroXApp`)
+
+```kotlin
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        
+        permisosLauncher.launch(permisosNecesarios)
+        
+        setContent {
+            RegistroXProyectoTheme {
+                RegistroXApp()
+            }
+        }
+    }
+}
+```
+
+### RegistroXApp Composition
+
+The main app composable (`MainActivity.kt:74-171`) configures:
+
+- **Navigation**: `NavController` and `NavHost`
+- **ViewModels**: Dependency injection for all ViewModels
+- **DataStores**: Local persistence managers
+- **Scaffold**: Top bar, bottom navigation, and content area
+
+## Architectural Patterns
+
+### 1. Repository Pattern
+
+Repositories abstract data sources:
+
+```kotlin
+// Example: AuthRepository.kt:12-43
+class AuthRepository {
+    suspend fun register(email: String, password: String): Boolean {
+        // Network call via Retrofit
+        val response = withContext(Dispatchers.IO) {
+            RetrofitInstance.api.createUsuario(nuevoUsuario)
+        }
+        return response.isSuccessful
+    }
+}
+```
+
+### 2. State Management with Flow
+
+ViewModels expose state as `StateFlow`:
+
+```kotlin
+// Example: LoginViewModel.kt:28-35
+private val _formState = MutableStateFlow(LoginFormState())
+val formState: StateFlow<LoginFormState> = _formState
+
+private val _user = MutableStateFlow<User?>(null)
+val user: StateFlow<User?> = _user
+```
+
+Screens collect state with `collectAsStateWithLifecycle()`:
+
+```kotlin
+// Example: LoginScreen.kt:24-26
+val user by viewModel.user.collectAsStateWithLifecycle()
+val formState by viewModel.formState.collectAsStateWithLifecycle()
+val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+```
+
+### 3. Unidirectional Data Flow
+
+- **Events flow down**: User actions trigger ViewModel functions
+- **State flows up**: ViewModel updates StateFlow, UI recomposes
+
+```kotlin
+// Event: User types in email field
+OutlinedTextField(
+    value = formState.email,
+    onValueChange = { viewModel.onEmailChange(it) } // Event down
+)
+
+// State: ViewModel updates formState
+fun onEmailChange(value: String) {
+    _formState.update { it.copy(email = value) } // State up
+}
+```
+
+## Code Statistics
+
+RegistroX codebase contains:
+
+- **54 Kotlin files** in main source
+- **10+ Screen composables**
+- **8 ViewModels**
+- **3 DataStores**
+- **4 Repositories**
+- **15+ instrumented tests**
+
+## Best Practices
+
+<Note>
+  **Single Responsibility**: Each class has a single, well-defined purpose.
+</Note>
+
+<Note>
+  **Dependency Injection**: ViewModels receive dependencies via constructor.
+</Note>
+
+<Note>
+  **Separation of Concerns**: UI, business logic, and data layers are clearly separated.
+</Note>
+
+<Warning>
+  Avoid putting business logic in Composables. Keep them presentation-only and delegate logic to ViewModels.
+</Warning>
+
+## Next Steps
+
+- Explore [Components Documentation](/development/components/screens)
+- Learn about [ViewModels](/development/components/viewmodels)
+- Understand [DataStores](/development/components/data-stores)

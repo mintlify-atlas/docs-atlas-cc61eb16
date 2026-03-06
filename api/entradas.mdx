@@ -1,0 +1,279 @@
+---
+title: Entradas (Tickets)
+description: Ticket management endpoints for RegistroX
+---
+
+Manage event tickets including listing and marking tickets as used.
+
+## Get All Tickets
+
+<ParamField path="GET /api/v1/entradas" type="endpoint">
+  Retrieve a list of all available tickets.
+</ParamField>
+
+**Endpoint:** `GET /api/v1/entradas`
+
+**Response:**
+
+<ResponseField name="response" type="Entrada[]">
+  Array of ticket objects
+  
+  <Expandable title="Entrada properties">
+    <ResponseField name="id" type="long">
+      Unique ticket identifier
+    </ResponseField>
+    
+    <ResponseField name="titulo" type="string" required>
+      Event title or ticket name
+    </ResponseField>
+    
+    <ResponseField name="lugar" type="string" required>
+      Event venue or location
+    </ResponseField>
+    
+    <ResponseField name="precio" type="double" required>
+      Ticket price
+    </ResponseField>
+    
+    <ResponseField name="estado" type="string" required>
+      Ticket status (e.g., "disponible", "usado")
+    </ResponseField>
+    
+    <ResponseField name="codigoQR" type="string">
+      QR code identifier for ticket validation (nullable)
+    </ResponseField>
+    
+    <ResponseField name="cantidad" type="int" default="1">
+      Quantity of tickets (defaults to 1)
+    </ResponseField>
+    
+    <ResponseField name="usuarioEmail" type="string">
+      Email of the ticket owner (nullable)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example Request:**
+
+```kotlin
+val response = RetrofitInstance.entradasApi.getEntradas()
+if (response.isSuccessful) {
+    val entradas = response.body() ?: emptyList()
+    Log.d("API", "Found ${entradas.size} tickets")
+}
+```
+
+**Example Response:**
+
+```json
+[
+  {
+    "id": 1,
+    "titulo": "Concierto de Rock",
+    "lugar": "Estadio Nacional",
+    "precio": 25000.0,
+    "estado": "disponible",
+    "codigoQR": "QR123456789",
+    "cantidad": 1,
+    "usuarioEmail": null
+  },
+  {
+    "id": 2,
+    "titulo": "Festival de Jazz",
+    "lugar": "Teatro Municipal",
+    "precio": 35000.0,
+    "estado": "usado",
+    "codigoQR": "QR987654321",
+    "cantidad": 2,
+    "usuarioEmail": "usuario@example.com"
+  },
+  {
+    "id": 3,
+    "titulo": "Obra de Teatro",
+    "lugar": "Centro Cultural",
+    "precio": 15000.0,
+    "estado": "disponible",
+    "codigoQR": "QR456789123",
+    "cantidad": 1,
+    "usuarioEmail": "cliente@example.com"
+  }
+]
+```
+
+## Mark Ticket as Used
+
+<ParamField path="PATCH /api/v1/entradas/usar/{codigoQR}" type="endpoint">
+  Mark a ticket as used by scanning its QR code.
+</ParamField>
+
+**Endpoint:** `PATCH /api/v1/entradas/usar/{codigoQR}`
+
+**Path Parameters:**
+
+<ParamField path="codigoQR" type="string" required>
+  QR code identifier of the ticket to mark as used
+</ParamField>
+
+**Response:**
+
+<ResponseField name="response" type="Map<String, String>">
+  Status message confirming the operation
+  
+  <Expandable title="Response structure">
+    <ResponseField name="message" type="string">
+      Success or error message
+    </ResponseField>
+    
+    <ResponseField name="status" type="string">
+      Operation status (e.g., "success", "error")
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example Request:**
+
+```kotlin
+val codigoQR = "QR123456789"
+val response = RetrofitInstance.entradasApi.marcarEntradaUsada(codigoQR)
+
+if (response.isSuccessful) {
+    val result = response.body()
+    Log.d("API", "Ticket marked as used: ${result?.get("message")}")
+} else {
+    Log.e("API", "Error: ${response.code()} - ${response.message()}")
+}
+```
+
+**Example Success Response:**
+
+```json
+{
+  "status": "success",
+  "message": "Entrada marcada como usada"
+}
+```
+
+**Example Error Response:**
+
+```json
+{
+  "status": "error",
+  "message": "Entrada no encontrada o ya fue usada"
+}
+```
+
+## Ticket States
+
+Tickets can have different estados (states) throughout their lifecycle:
+
+| Estado | Description |
+|--------|-------------|
+| `disponible` | Ticket is available for purchase |
+| `usado` | Ticket has been used/redeemed |
+| `reservado` | Ticket is reserved (if applicable) |
+
+## QR Code Workflow
+
+The ticket validation process using QR codes:
+
+1. **Purchase:** User purchases ticket, receives QR code
+2. **Storage:** QR code is stored in `codigoQR` field
+3. **Scanning:** At event entrance, worker scans QR code
+4. **Validation:** App calls `PATCH /api/v1/entradas/usar/{codigoQR}`
+5. **Update:** Backend marks ticket as "usado"
+6. **Confirmation:** Worker receives confirmation message
+
+**QR Scanning Implementation:**
+
+```kotlin
+// After scanning QR code
+fun validateTicket(scannedCode: String) {
+    viewModelScope.launch {
+        try {
+            val response = repository.marcarEntradaUsada(scannedCode)
+            
+            if (response.isSuccessful) {
+                val result = response.body()
+                if (result?.get("status") == "success") {
+                    // Show success message
+                    showMessage("Entrada validada correctamente")
+                } else {
+                    // Show error from server
+                    showMessage(result?.get("message") ?: "Error desconocido")
+                }
+            } else {
+                // Handle HTTP error
+                showMessage("Error al validar entrada: ${response.code()}")
+            }
+        } catch (e: Exception) {
+            // Handle network error
+            showMessage("Error de conexión: ${e.localizedMessage}")
+        }
+    }
+}
+```
+
+## Filtering and Searching
+
+<Note>
+  The current API returns all tickets without server-side filtering. For large datasets, consider implementing query parameters for filtering by estado, usuarioEmail, or precio range.
+</Note>
+
+**Client-side filtering example:**
+
+```kotlin
+// Get only available tickets
+val response = repository.getEntradas()
+if (response.isSuccessful) {
+    val availableTickets = response.body()
+        ?.filter { it.estado == "disponible" }
+        ?: emptyList()
+}
+
+// Get tickets by user
+val userTickets = allTickets.filter { 
+    it.usuarioEmail == currentUserEmail 
+}
+
+// Get tickets by price range
+val affordableTickets = allTickets.filter { 
+    it.precio <= maxPrice 
+}
+```
+
+## Error Handling
+
+**Common error scenarios:**
+
+```kotlin
+try {
+    val response = repository.getEntradas()
+    
+    when {
+        response.isSuccessful -> {
+            val tickets = response.body() ?: emptyList()
+            // Process tickets
+        }
+        response.code() == 404 -> {
+            // No tickets found
+            Log.e("API", "No tickets available")
+        }
+        response.code() == 500 -> {
+            // Server error
+            Log.e("API", "Server error")
+        }
+        else -> {
+            // Other HTTP error
+            Log.e("API", "Error: ${response.code()}")
+        }
+    }
+} catch (e: Exception) {
+    // Network or parsing error
+    Log.e("API", "Exception: ${e.localizedMessage}")
+}
+```
+
+## Related Models
+
+- [Entrada Model](/api/models/entrada) - Complete data structure
+- [CompraEntrada Model](/api/models/compra) - Tickets within purchases

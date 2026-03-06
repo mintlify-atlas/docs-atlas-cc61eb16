@@ -1,0 +1,881 @@
+---
+title: UI Layer
+description: Jetpack Compose screens, ViewModels, and reusable components
+---
+
+# UI Layer Architecture
+
+The UI layer in RegistroX is built entirely with **Jetpack Compose**, following modern Android development best practices with declarative UI and reactive state management.
+
+## UI Layer Structure
+
+```mermaid
+graph TB
+    SCREEN[Screens]
+    VM[ViewModels]
+    COMP[Components]
+    THEME[Theme]
+    STATE[State/StateFlow]
+    
+    SCREEN -->|Uses| COMP
+    SCREEN -->|Observes| STATE
+    SCREEN -->|Calls| VM
+    VM -->|Exposes| STATE
+    SCREEN -->|Styled by| THEME
+    COMP -->|Styled by| THEME
+    
+    style SCREEN fill:#e1f5ff
+    style VM fill:#fff4e1
+    style COMP fill:#e8f5e9
+    style THEME fill:#f3e5f5
+```
+
+## Jetpack Compose Screens
+
+Screens are full-page composables that represent complete app screens.
+
+### HomeScreen
+
+Main screen displaying available event tickets with search functionality.
+
+```kotlin
+// ui/screens/HomeScreen.kt
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    navController: NavController,
+    carritoViewModel: CarritoViewModel,
+    viewModel: EntradasApiViewModel = EntradasApiViewModel()
+) {
+    var searchText by remember { mutableStateOf("") }
+
+    // Observe state from ViewModel
+    val entradas by viewModel.entradas.collectAsStateWithLifecycle()
+    val mensaje by viewModel.mensaje.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+
+    // Load data on screen composition
+    LaunchedEffect(Unit) {
+        val hasInternet = NetworkUtils.isNetworkAvailable(context)
+        viewModel.cargarEntradas(hasInternet)
+    }
+
+    Scaffold { padding ->
+        InternetGuard {
+            Column(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                // Search field
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    placeholder = { Text("Buscar entradas...") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    singleLine = true
+                )
+
+                // Filter results
+                val entradasFiltradas = remember(entradas, searchText) {
+                    if (searchText.isBlank()) entradas
+                    else entradas.filter {
+                        it.titulo.contains(searchText, ignoreCase = true)
+                    }
+                }
+
+                // Display tickets
+                when {
+                    entradas.isEmpty() && mensaje.isNotEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(mensaje, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    else -> {
+                        LazyColumn(modifier = Modifier.weight(1f)) {
+                            items(entradasFiltradas) { entrada ->
+                                EntradaCard(
+                                    entrada = entrada,
+                                    onAgregar = { carritoViewModel.agregar(it) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Purchase buttons
+                if (carritoViewModel.carrito.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                carritoViewModel.comprar()
+                                navController.navigate(Routes.ENTRADAS)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Comprar (${carritoViewModel.carrito.size})")
+                        }
+                        Button(
+                            onClick = { carritoViewModel.limpiar() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Eliminar")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+<Note>
+**Key Compose Patterns:**
+- `collectAsStateWithLifecycle()` - Lifecycle-aware state collection
+- `LaunchedEffect(Unit)` - Run side effects once on composition
+- `remember` - Cache computed values across recompositions
+- `LazyColumn` - Efficient scrollable list
+- `Scaffold` - Material Design layout structure
+</Note>
+
+### LoginScreen
+
+Authentication screen with form validation and loading states.
+
+```kotlin
+// ui/screens/LoginScreen.kt
+@Composable
+fun LoginScreen(
+    navController: NavController,
+    viewModel: LoginViewModel
+) {
+    val formState by viewModel.formState.collectAsStateWithLifecycle()
+    val user by viewModel.user.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+
+    // Navigate on successful login
+    LaunchedEffect(user) {
+        if (user != null && viewModel.justLoggedIn) {
+            navController.navigate(Routes.OTP) {
+                popUpTo(Routes.LOGIN) { inclusive = true }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        // Email field
+        OutlinedTextField(
+            value = formState.email,
+            onValueChange = { viewModel.onEmailChange(it) },
+            label = { Text("Email") },
+            isError = formState.emailError != null,
+            modifier = Modifier.fillMaxWidth()
+        )
+        
+        formState.emailError?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Password field
+        OutlinedTextField(
+            value = formState.password,
+            onValueChange = { viewModel.onPasswordChange(it) },
+            label = { Text("Password") },
+            visualTransformation = PasswordVisualTransformation(),
+            isError = formState.passwordError != null,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Login button
+        Button(
+            onClick = { viewModel.login() },
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            } else {
+                Text("Iniciar Sesión")
+            }
+        }
+
+        // Error message
+        formState.loginError?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+    }
+}
+```
+
+### Other Key Screens
+
+<Accordion title="ProfileScreen">
+Displays user information and provides logout functionality.
+
+```kotlin
+@Composable
+fun ProfileScreen(
+    user: User,
+    loginViewModel: LoginViewModel,
+    navController: NavController,
+    profileViewModel: ProfileViewModel
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        // User info
+        Text(
+            text = user.email,
+            style = MaterialTheme.typography.headlineSmall
+        )
+        
+        Text(
+            text = "Rol: ${user.role.name}",
+            style = MaterialTheme.typography.bodyMedium
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Logout button
+        Button(
+            onClick = {
+                loginViewModel.logout()
+                navController.navigate(Routes.LOGIN) {
+                    popUpTo(Routes.HOME) { inclusive = true }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Cerrar Sesión")
+        }
+    }
+}
+```
+</Accordion>
+
+<Accordion title="ComprasScreen">
+Displays user's purchase history.
+
+```kotlin
+@Composable
+fun ComprasScreen(
+    navController: NavController,
+    viewModel: ComprasViewModel
+) {
+    val compras by viewModel.compras.collectAsStateWithLifecycle()
+    val mensaje by viewModel.mensaje.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        viewModel.cargarCompras()
+    }
+
+    Scaffold { padding ->
+        when {
+            mensaje.isNotEmpty() -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(mensaje)
+                }
+            }
+            compras.isEmpty() -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.padding(padding)
+                ) {
+                    items(compras) { compra ->
+                        CompraCard(compra)
+                    }
+                }
+            }
+        }
+    }
+}
+```
+</Accordion>
+
+<Accordion title="EntradasScreen (Cart)">
+Displays purchased tickets with QR codes.
+
+```kotlin
+@Composable
+fun EntradasScreen(
+    navController: NavController,
+    carritoViewModel: CarritoViewModel
+) {
+    val tickets = carritoViewModel.ticketsUsuario
+
+    LaunchedEffect(Unit) {
+        carritoViewModel.actualizarUsuario()
+    }
+
+    LazyColumn {
+        items(tickets) { ticket ->
+            TicketCard(
+                ticket = ticket,
+                onClick = {
+                    navController.navigate(
+                        "${Routes.DETALLE}/${ticket.codigoQR}"
+                    )
+                }
+            )
+        }
+    }
+}
+```
+</Accordion>
+
+## ViewModels
+
+ViewModels manage UI state and business logic, serving as the bridge between UI and data layer.
+
+### LoginViewModel
+
+Manages authentication state and login flow.
+
+```kotlin
+// ui/viewmodel/LoginViewModel.kt
+class LoginViewModel(
+    application: Application,
+    private val authRepository: AuthRepository,
+    private val authDataStore: AuthDataStore
+) : AndroidViewModel(application) {
+
+    var justLoggedIn = false
+
+    // Form state
+    private val _formState = MutableStateFlow(LoginFormState())
+    val formState: StateFlow<LoginFormState> = _formState
+
+    // User state
+    private val _user = MutableStateFlow<User?>(null)
+    val user: StateFlow<User?> = _user
+
+    // Loading state
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading
+
+    init {
+        // Restore user session from DataStore
+        viewModelScope.launch {
+            val email = authDataStore.email.first() ?: ""
+            val role = authDataStore.role.first() ?: ""
+
+            if (email.isNotBlank() && role.isNotBlank()) {
+                _user.value = User(
+                    id = 0L,
+                    email = email,
+                    role = if (role == "TRABAJADOR") Role.TRABAJADOR else Role.USUARIO
+                )
+            }
+        }
+    }
+
+    fun onEmailChange(value: String) {
+        _formState.update { it.copy(email = value, emailError = null) }
+    }
+
+    fun onPasswordChange(value: String) {
+        _formState.update { it.copy(password = value, passwordError = null) }
+    }
+
+    fun login() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            delay(800)
+
+            try {
+                val email = _formState.value.email.trim()
+                val password = _formState.value.password
+
+                val usuarioAPI = authRepository.login(email, password)
+
+                if (usuarioAPI != null) {
+                    val roleEnum = if (usuarioAPI.rol.id?.toInt() == 1) 
+                        Role.TRABAJADOR else Role.USUARIO
+
+                    justLoggedIn = true
+
+                    _user.value = User(
+                        id = usuarioAPI.id ?: 0L,
+                        email = usuarioAPI.email,
+                        role = roleEnum
+                    )
+
+                    authDataStore.saveUser(usuarioAPI.email, roleEnum.name)
+                } else {
+                    _formState.update { 
+                        it.copy(loginError = "Credenciales incorrectas") 
+                    }
+                }
+            } catch (e: Exception) {
+                _formState.update { 
+                    it.copy(loginError = "Error: ${e.localizedMessage}") 
+                }
+            }
+
+            _isLoading.value = false
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            authDataStore.saveUser("", "")
+            _user.value = null
+            justLoggedIn = false
+            _formState.value = LoginFormState()
+        }
+    }
+}
+```
+
+<Info>
+**ViewModel Best Practices:**
+- Expose immutable `StateFlow` to UI
+- Use private `MutableStateFlow` for internal updates
+- Run async operations in `viewModelScope`
+- Handle errors gracefully with try-catch
+- Persist important state to DataStore
+</Info>
+
+### CarritoViewModel
+
+Manages shopping cart and ticket purchases.
+
+```kotlin
+// ui/viewmodel/CarritoViewModel.kt
+class CarritoViewModel(
+    application: Application,
+    private val dataStore: EntradasDataStore,
+    private val authDataStore: AuthDataStore? = null
+) : AndroidViewModel(application) {
+
+    // Mutable state lists for dynamic UI updates
+    val carrito = mutableStateListOf<Entrada>()
+    val ticketsUsuario = mutableStateListOf<CompraEntrada>()
+    val mensajeOperacion = mutableStateOf("")
+    val isLoading = mutableStateOf(false)
+
+    fun agregar(entrada: Entrada) {
+        val existente = carrito.find { it.id == entrada.id }
+        if (existente != null) {
+            val actualizado = existente.copy(
+                cantidad = existente.cantidad + entrada.cantidad
+            )
+            carrito.remove(existente)
+            carrito.add(actualizado)
+        } else carrito.add(entrada)
+        mensajeOperacion.value = "Entrada agregada al carrito"
+    }
+
+    fun comprar() {
+        viewModelScope.launch {
+            if (!NetworkUtils.isNetworkAvailable(context())) {
+                mensajeOperacion.value = "Sin conexion a internet"
+                return@launch
+            }
+
+            val email = authDataStore?.email?.firstOrNull() ?: run {
+                mensajeOperacion.value = "Error: usuario no encontrado"
+                return@launch
+            }
+
+            // Create purchase tickets with QR codes
+            val tickets = carrito.map { entrada ->
+                CompraEntrada(
+                    codigoQR = generarCodigoQRUnico(entrada.id, email),
+                    estado = "disponible",
+                    entrada = entrada
+                )
+            }
+
+            val compra = Compra(
+                usuario = usuarioExistente, 
+                compraEntradas = tickets
+            )
+
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.apiCompras.createCompra(compra)
+            }
+
+            if (response.isSuccessful) {
+                mensajeOperacion.value = "Compra registrada correctamente"
+                limpiar()
+                sincronizarEntradasDesdeApi(email)
+            }
+        }
+    }
+
+    fun limpiar() {
+        carrito.clear()
+        mensajeOperacion.value = "Carrito vacio"
+    }
+}
+```
+
+### ComprasViewModel
+
+Manages purchase history display.
+
+```kotlin
+// ui/viewmodel/ComprasViewModel.kt
+class ComprasViewModel(
+    private val repository: ComprasRepository = ComprasRepository()
+) : ViewModel() {
+
+    private val _compras = MutableStateFlow<List<Compra>>(emptyList())
+    val compras: StateFlow<List<Compra>> = _compras
+
+    private val _mensaje = MutableStateFlow<String>("")
+    val mensaje: StateFlow<String> = _mensaje
+
+    fun cargarCompras() {
+        viewModelScope.launch {
+            try {
+                val response = repository.obtenerCompras()
+                if (response.isSuccessful) {
+                    _compras.value = response.body() ?: emptyList()
+                    _mensaje.value = ""
+                } else {
+                    _mensaje.value = "Error al obtener compras: ${response.code()}"
+                }
+            } catch (e: Exception) {
+                _mensaje.value = "Sin conexión a internet"
+            }
+        }
+    }
+}
+```
+
+## Reusable Components
+
+### BottomBar Navigation
+
+Role-based bottom navigation bar.
+
+```kotlin
+// ui/components/bottombar/BottomBar.kt
+@Composable
+fun BottomBar(
+    navController: NavHostController,
+    items: List<BottomNavItem>,
+    userRole: Role? = null
+) {
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.primary
+    ) {
+        items.forEach { item ->
+            // Hide worker-only items for regular users
+            if (item.route == Routes.TRABAJADOR && userRole != Role.TRABAJADOR) {
+                return@forEach
+            }
+
+            NavigationBarItem(
+                icon = {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = item.label
+                    )
+                },
+                label = { Text(item.label) },
+                selected = currentRoute == item.route,
+                onClick = {
+                    if (currentRoute != item.route) {
+                        navController.navigate(item.route) {
+                            popUpTo(Routes.HOME) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                    unselectedIconColor = Color.White,
+                    indicatorColor = MaterialTheme.colorScheme.secondary
+                )
+            )
+        }
+    }
+}
+```
+
+### EntradaCard
+
+Displays event ticket information.
+
+```kotlin
+// ui/components/cards/EntradaCard.kt
+@Composable
+fun EntradaCard(
+    entrada: Entrada,
+    onAgregar: (Entrada) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                text = entrada.titulo,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            
+            Text(
+                text = entrada.lugar,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$${entrada.precio}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                
+                Button(
+                    onClick = { onAgregar(entrada) }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Agregar"
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Agregar")
+                }
+            }
+        }
+    }
+}
+```
+
+### TopBar Variants
+
+<CodeGroup>
+
+```kotlin HomeTopBar.kt
+@Composable
+fun HomeTopBar(
+    carritoCount: Int,
+    onCarritoClick: () -> Unit
+) {
+    TopAppBar(
+        title = { Text("RegistroX") },
+        actions = {
+            IconButton(onClick = onCarritoClick) {
+                BadgedBox(
+                    badge = {
+                        if (carritoCount > 0) {
+                            Badge { Text(carritoCount.toString()) }
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ShoppingCart,
+                        contentDescription = "Carrito"
+                    )
+                }
+            }
+        }
+    )
+}
+```
+
+```kotlin DefaultTopBar.kt
+@Composable
+fun DefaultTopBar(title: String) {
+    TopAppBar(
+        title = { Text(title) },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            titleContentColor = MaterialTheme.colorScheme.onPrimary
+        )
+    )
+}
+```
+
+```kotlin TrabajadorTopBar.kt
+@Composable
+fun TrabajadorTopBar(
+    onLogoutClick: () -> Unit
+) {
+    TopAppBar(
+        title = { Text("Panel Trabajador") },
+        actions = {
+            IconButton(onClick = onLogoutClick) {
+                Icon(
+                    imageVector = Icons.Default.Logout,
+                    contentDescription = "Cerrar Sesión"
+                )
+            }
+        }
+    )
+}
+```
+
+</CodeGroup>
+
+## Material Design Theme
+
+```kotlin
+// ui/theme/Theme.kt
+@Composable
+fun RegistroXProyectoTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
+) {
+    val colorScheme = if (darkTheme) {
+        darkColorScheme(
+            primary = Purple80,
+            secondary = PurpleGrey80,
+            tertiary = Pink80
+        )
+    } else {
+        lightColorScheme(
+            primary = Purple40,
+            secondary = PurpleGrey40,
+            tertiary = Pink40
+        )
+    }
+
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = Typography,
+        content = content
+    )
+}
+```
+
+## State Management Patterns
+
+<Steps>
+
+### StateFlow for Reactive State
+
+```kotlin
+// ViewModel
+private val _user = MutableStateFlow<User?>(null)
+val user: StateFlow<User?> = _user
+
+// Screen
+val user by viewModel.user.collectAsStateWithLifecycle()
+```
+
+### Compose State for UI State
+
+```kotlin
+var searchText by remember { mutableStateOf("") }
+
+OutlinedTextField(
+    value = searchText,
+    onValueChange = { searchText = it }
+)
+```
+
+### MutableStateList for Dynamic Lists
+
+```kotlin
+val carrito = mutableStateListOf<Entrada>()
+
+fun agregar(entrada: Entrada) {
+    carrito.add(entrada) // UI automatically updates
+}
+```
+
+### Derived State with remember
+
+```kotlin
+val entradasFiltradas = remember(entradas, searchText) {
+    if (searchText.isBlank()) entradas
+    else entradas.filter { 
+        it.titulo.contains(searchText, ignoreCase = true) 
+    }
+}
+```
+
+</Steps>
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use collectAsStateWithLifecycle" icon="recycle">
+    Always use `collectAsStateWithLifecycle()` instead of `collectAsState()` for automatic lifecycle management.
+  </Card>
+  <Card title="Hoist State" icon="arrow-up">
+    Keep state in ViewModels, not in Composables, for better testability and state persistence.
+  </Card>
+  <Card title="Single Source of Truth" icon="database">
+    ViewModels should be the single source of truth for UI state.
+  </Card>
+  <Card title="Side Effects in LaunchedEffect" icon="bolt">
+    Use `LaunchedEffect` for one-time operations like data loading.
+  </Card>
+</CardGroup>
+
+## Related Documentation
+
+<CardGroup cols={2}>
+  <Card title="Navigation" icon="route" href="/architecture/navigation">
+    Learn about screen navigation and routing
+  </Card>
+  <Card title="Data Layer" icon="database" href="/architecture/data-layer">
+    Understand how ViewModels consume data
+  </Card>
+</CardGroup>

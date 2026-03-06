@@ -1,0 +1,410 @@
+---
+title: 'Shopping Cart'
+description: 'Understand the shopping cart system for ticket purchases in RegistroX'
+---
+
+## Overview
+
+The shopping cart system in RegistroX manages ticket selection, quantity updates, and purchase processing. The CarritoViewModel handles all cart state and operations, including remote synchronization with the backend API.
+
+## CarritoViewModel Architecture
+
+The cart is managed through a centralized ViewModel:
+
+```kotlin CarritoViewModel.kt
+class CarritoViewModel(
+    application: Application,
+    private val dataStore: EntradasDataStore,
+    private val authDataStore: AuthDataStore? = null
+) : AndroidViewModel(application) {
+
+    val carrito = mutableStateListOf<Entrada>()
+    val ticketsUsuario = mutableStateListOf<CompraEntrada>()
+    val mensajeOperacion = mutableStateOf("")
+    val isLoading = mutableStateOf(false)
+
+    private fun context(): Context = getApplication<Application>().applicationContext
+}
+```
+
+<Note>
+The cart uses `mutableStateListOf` for reactive UI updates when items are added or removed.
+</Note>
+
+## Adding Items to Cart
+
+<Steps>
+  <Step title="User Selects Ticket">
+    Users tap the "Agregar al carrito" button on an EntradaCard.
+  </Step>
+
+  <Step title="Cart Processing">
+    The ViewModel checks if the ticket already exists in the cart.
+    
+    ```kotlin CarritoViewModel.kt
+    fun agregar(entrada: Entrada) {
+        val existente = carrito.find { it.id == entrada.id }
+        if (existente != null) {
+            val actualizado = existente.copy(cantidad = existente.cantidad + entrada.cantidad)
+            carrito.remove(existente)
+            carrito.add(actualizado)
+        } else carrito.add(entrada)
+        mensajeOperacion.value = "Entrada agregada al carrito"
+    }
+    ```
+  </Step>
+
+  <Step title="UI Update">
+    The cart count updates automatically in the HomeTopBar and cart buttons appear.
+  </Step>
+</Steps>
+
+## QR Code Generation
+
+Each purchased ticket receives a unique QR code:
+
+```kotlin CarritoViewModel.kt
+private fun generarCodigoQRUnico(entradaId: Long?, email: String): String {
+    val timestamp = System.currentTimeMillis()
+    return "QR-${email.hashCode()}-${entradaId ?: 0}-$timestamp"
+}
+```
+
+<Info>
+QR codes are generated using a combination of the user's email hash, ticket ID, and timestamp to ensure uniqueness.
+</Info>
+
+## Purchase Flow
+
+The purchase process involves multiple steps with comprehensive error handling:
+
+```kotlin CarritoViewModel.kt
+fun comprar() {
+    viewModelScope.launch {
+        if (!NetworkUtils.isNetworkAvailable(context())) {
+            mensajeOperacion.value = "Sin conexion a internet"
+            return@launch
+        }
+
+        val email = authDataStore?.email?.firstOrNull() ?: run {
+            mensajeOperacion.value = "Error: usuario no encontrado"
+            return@launch
+        }
+
+        if (carrito.isEmpty()) {
+            mensajeOperacion.value = "No hay entradas en el carrito"
+            return@launch
+        }
+
+        try {
+            val usuarioResponse = withContext(Dispatchers.IO) {
+                RetrofitInstance.api.getUsuarios()
+            }
+
+            val usuarioExistente = if (usuarioResponse.isSuccessful) {
+                usuarioResponse.body()?.find { it.email.equals(email, ignoreCase = true) }
+            } else null
+
+            if (usuarioExistente == null) {
+                mensajeOperacion.value = "Error: usuario no encontrado en el servidor"
+                return@launch
+            }
+
+            val tickets = carrito.map { entrada ->
+                CompraEntrada(
+                    codigoQR = generarCodigoQRUnico(entrada.id, email),
+                    estado = "disponible",
+                    entrada = entrada
+                )
+            }
+
+            val compra = Compra(usuario = usuarioExistente, compraEntradas = tickets)
+
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.apiCompras.createCompra(compra)
+            }
+
+            if (response.isSuccessful) {
+                mensajeOperacion.value = "Compra registrada correctamente"
+                limpiar()
+                sincronizarEntradasDesdeApi(email)
+            } else {
+                mensajeOperacion.value = "Error al registrar compra (${response.code()})"
+            }
+        } catch (e: Exception) {
+            mensajeOperacion.value = "Error de red: ${e.localizedMessage}"
+        }
+    }
+}
+```
+
+## Synchronization with Backend
+
+After purchase, tickets are synchronized from the server:
+
+```kotlin CarritoViewModel.kt
+private suspend fun sincronizarEntradasDesdeApi(email: String) {
+    if (!NetworkUtils.isNetworkAvailable(context())) {
+        mensajeOperacion.value = "Sin conexión a internet"
+        return
+    }
+    try {
+        val repo = ComprasRepository()
+        val response = withContext(Dispatchers.IO) { repo.obtenerCompras() }
+
+        if (response.isSuccessful) {
+            val todas = response.body() ?: emptyList()
+            val comprasUsuario = todas.filter { it.usuario.email.equals(email, true) }
+            val ticketsUsuarioActual = comprasUsuario.flatMap { it.compraEntradas ?: emptyList() }
+
+            dataStore.saveEntradas(email, ticketsUsuarioActual.mapNotNull { it.entrada })
+            ticketsUsuario.clear()
+            ticketsUsuario.addAll(ticketsUsuarioActual)
+            mensajeOperacion.value = "Entradas sincronizadas correctamente"
+        } else {
+            mensajeOperacion.value = "Error al sincronizar (${response.code()})"
+        }
+    } catch (e: Exception) {
+        mensajeOperacion.value = "Error de red: ${e.localizedMessage}"
+    }
+}
+```
+
+<Warning>
+Purchases require an active internet connection. Offline purchases are not supported.
+</Warning>
+
+## Clearing the Cart
+
+Users can clear all items from the cart:
+
+```kotlin CarritoViewModel.kt
+fun limpiar() {
+    carrito.clear()
+    mensajeOperacion.value = "Carrito vacio"
+}
+```
+
+## Cart UI Integration
+
+The cart integrates seamlessly with the HomeScreen:
+
+```kotlin HomeScreen.kt
+if (carritoViewModel.carrito.isNotEmpty()) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Button(
+            onClick = {
+                carritoViewModel.comprar()
+                navController.navigate(Routes.ENTRADAS) {
+                    popUpTo(Routes.HOME) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            },
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Text("Comprar (${carritoViewModel.carrito.size})")
+        }
+
+        Button(
+            onClick = { carritoViewModel.limpiar() },
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.secondary
+            )
+        ) {
+            Text("Eliminar")
+        }
+    }
+}
+```
+
+## Ticket Management
+
+Users can view and manage purchased tickets in the EntradasScreen:
+
+```kotlin EntradaScreen.kt
+@Composable
+fun EntradasScreen(
+    navController: NavController,
+    carritoViewModel: CarritoViewModel
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val tickets = carritoViewModel.ticketsUsuario
+    val mensaje = carritoViewModel.mensajeOperacion.value
+    val isLoading by carritoViewModel.isLoading
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        coroutineScope.launch {
+            if (NetworkUtils.isNetworkAvailable(context)) {
+                carritoViewModel.actualizarUsuario()
+            } else {
+                carritoViewModel.mensajeOperacion.value = "Sin conexion a internet"
+            }
+        }
+    }
+}
+```
+
+## Ticket States
+
+Tickets have three possible states:
+
+<CardGroup cols={3}>
+  <Card title="Disponible" icon="check" color="#4CAF50">
+    Ticket is ready to be scanned and used for entry.
+  </Card>
+  
+  <Card title="Ocupada" icon="times" color="#f44336">
+    Ticket has been scanned and used for entry.
+  </Card>
+  
+  <Card title="Caducada" icon="clock" color="#9e9e9e">
+    Ticket has expired and can no longer be used.
+  </Card>
+</CardGroup>
+
+## Marking Tickets as Used
+
+Workers can scan QR codes to mark tickets as used:
+
+```kotlin CarritoViewModel.kt
+fun marcarEntradaUsadaRemota(codigoQR: String) {
+    viewModelScope.launch {
+        if (!NetworkUtils.isNetworkAvailable(context())) {
+            mensajeOperacion.value = "Sin conexion a internet"
+            return@launch
+        }
+
+        try {
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.apiEntradas.marcarEntradaUsada(codigoQR)
+            }
+            if (response.isSuccessful) {
+                val codigoLimpio = codigoQR.trim().uppercase()
+                val actualizados = ticketsUsuario.map {
+                    if (it.codigoQR?.uppercase() == codigoLimpio)
+                        it.copy(estado = "ocupada")
+                    else it
+                }
+                ticketsUsuario.clear()
+                ticketsUsuario.addAll(actualizados)
+                mensajeOperacion.value = response.body()?.get("mensaje") ?: "Entrada validada correctamente"
+            } else {
+                mensajeOperacion.value = response.errorBody()?.string()
+                    ?: "Error al marcar la entrada como usada"
+            }
+        } catch (e: Exception) {
+            mensajeOperacion.value = "Error de red: ${e.localizedMessage}"
+        }
+    }
+}
+```
+
+## Removing Used Tickets
+
+Users can clean up their ticket list by removing used tickets:
+
+```kotlin CarritoViewModel.kt
+fun eliminarOcupadas() {
+    viewModelScope.launch {
+        val disponibles = ticketsUsuario.filter { it.estado.lowercase() != "ocupada" }
+        ticketsUsuario.clear()
+        ticketsUsuario.addAll(disponibles)
+        mensajeOperacion.value = "Entradas ocupadas eliminadas"
+    }
+}
+```
+
+## Data Models
+
+<Accordion title="Entrada Model">
+  ```kotlin
+  data class Entrada(
+      val id: Long?,
+      val titulo: String,
+      val descripcion: String,
+      val precio: Double,
+      val lugar: String,
+      val fecha: String,
+      val hora: String,
+      val cantidad: Int = 1,
+      val imageUrl: String? = null
+  )
+  ```
+</Accordion>
+
+<Accordion title="CompraEntrada Model">
+  ```kotlin
+  data class CompraEntrada(
+      val id: Long? = null,
+      val codigoQR: String?,
+      val estado: String,
+      val entrada: Entrada?
+  )
+  ```
+</Accordion>
+
+<Accordion title="Compra Model">
+  ```kotlin
+  data class Compra(
+      val id: Long? = null,
+      val usuario: Usuario,
+      val compraEntradas: List<CompraEntrada>,
+      val fechaCompra: String? = null
+  )
+  ```
+</Accordion>
+
+## User Synchronization
+
+The cart automatically syncs user purchases when logging in:
+
+```kotlin CarritoViewModel.kt
+fun actualizarUsuario() {
+    viewModelScope.launch {
+        if (!NetworkUtils.isNetworkAvailable(context())) {
+            mensajeOperacion.value = "Sin conexion a internet"
+            return@launch
+        }
+
+        isLoading.value = true
+        try {
+            ticketsUsuario.clear()
+            val email = authDataStore?.email?.firstOrNull()?.trim().orEmpty()
+            if (email.isBlank()) {
+                dataStore.clearEntradas("anonimo")
+                return@launch
+            }
+            sincronizarEntradasDesdeApi(email)
+        } finally {
+            isLoading.value = false
+        }
+    }
+}
+```
+
+## Best Practices
+
+1. **Check network connectivity** before all cart operations
+2. **Validate user authentication** before processing purchases
+3. **Generate unique QR codes** for each ticket
+4. **Sync purchases immediately** after successful transactions
+5. **Handle loading states** with proper UI feedback
+6. **Clear the cart** after successful purchases
+7. **Provide meaningful error messages** for all failure scenarios
+
+## Related Documentation
+
+- [Ticket Browsing](/features/ticket-browsing) - Browse available tickets
+- [QR Scanning](/features/qr-scanning) - Scan and validate tickets
+- [API Integration](/api/purchases) - Purchase API endpoints

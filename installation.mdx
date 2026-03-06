@@ -1,0 +1,787 @@
+---
+title: "Installation"
+description: "Complete guide to setting up RegistroX development environment with Android Studio, SDK, and dependencies"
+---
+
+## System Requirements
+
+Ensure your development machine meets these minimum requirements before proceeding:
+
+| Component | Minimum | Recommended |
+|-----------|---------|-------------|
+| **Operating System** | Windows 10, macOS 10.14, Ubuntu 18.04 | Windows 11, macOS 13+, Ubuntu 22.04 |
+| **RAM** | 8 GB | 16 GB or more |
+| **Disk Space** | 8 GB free | 20 GB free (for Android SDK) |
+| **CPU** | Intel i5 or equivalent | Intel i7/M1/M2 or better |
+| **Display** | 1280x800 | 1920x1080 or higher |
+
+<Warning>
+Building Android apps requires significant system resources. If you experience slow builds, consider upgrading RAM or using a faster SSD.
+</Warning>
+
+## Install Android Studio
+
+<Steps>
+  <Step title="Download Android Studio">
+    Download the latest stable version of Android Studio from the official website:
+    
+    <Card title="Android Studio Download" icon="android" href="https://developer.android.com/studio">
+      Download for Windows, macOS, or Linux
+    </Card>
+    
+    RegistroX is tested with **Android Studio Ladybug (2024.2.1)** and newer versions.
+  </Step>
+  
+  <Step title="Install Android Studio">
+    <Tabs>
+      <Tab title="Windows">
+        1. Run the downloaded `.exe` installer
+        2. Follow the setup wizard
+        3. Select **Standard** installation type
+        4. Accept the license agreements
+        5. Choose installation location (default recommended)
+        6. Allow Android Studio to download required components
+        
+        <Info>
+        The installer automatically configures the Android SDK, Android SDK Platform-Tools, and Android Emulator.
+        </Info>
+      </Tab>
+      
+      <Tab title="macOS">
+        1. Open the downloaded `.dmg` file
+        2. Drag **Android Studio** to **Applications** folder
+        3. Launch Android Studio from Applications
+        4. Complete the setup wizard
+        5. Select **Standard** installation type
+        6. Grant permissions if prompted
+        
+        <Note>
+        On Apple Silicon Macs (M1/M2/M3), Android Studio runs natively for optimal performance.
+        </Note>
+      </Tab>
+      
+      <Tab title="Linux">
+        ```bash
+        # Extract the downloaded archive
+        tar -xzf android-studio-*.tar.gz
+        
+        # Move to /opt (optional)
+        sudo mv android-studio /opt/
+        
+        # Launch Android Studio
+        cd /opt/android-studio/bin
+        ./studio.sh
+        ```
+        
+        Follow the setup wizard and select **Standard** installation.
+        
+        <Warning>
+        On Linux, you may need to install additional 32-bit libraries. Check the official docs for your distribution.
+        </Warning>
+      </Tab>
+    </Tabs>
+  </Step>
+  
+  <Step title="Complete Initial Setup">
+    On first launch, Android Studio will:
+    
+    1. Download the Android SDK
+    2. Install SDK Platform-Tools
+    3. Install Android Emulator
+    4. Configure Gradle
+    5. Set up AVD Manager
+    
+    This process can take 10-30 minutes depending on your internet connection.
+    
+    <Note>
+    You'll be prompted to choose a UI theme (Light or Darcula). This can be changed later in **Settings > Appearance**.
+    </Note>
+  </Step>
+</Steps>
+
+## Install Java Development Kit (JDK)
+
+RegistroX requires **JDK 11** for compatibility with Kotlin and Android Gradle Plugin.
+
+<Steps>
+  <Step title="Check Existing JDK">
+    First, verify if you already have JDK 11 installed:
+    
+    ```bash
+    java -version
+    ```
+    
+    Look for output like:
+    ```
+    openjdk version "11.0.x"
+    ```
+    
+    If you see version 11, you can skip the installation step.
+  </Step>
+  
+  <Step title="Download JDK 11">
+    If JDK 11 is not installed, download it from:
+    
+    <CardGroup cols={2}>
+      <Card title="Oracle JDK" href="https://www.oracle.com/java/technologies/javase/jdk11-archive-downloads.html">
+        Official Oracle builds (requires account)
+      </Card>
+      <Card title="OpenJDK" href="https://adoptium.net/temurin/releases/?version=11">
+        Free open-source builds (recommended)
+      </Card>
+    </CardGroup>
+  </Step>
+  
+  <Step title="Install JDK">
+    <Tabs>
+      <Tab title="Windows">
+        1. Run the downloaded `.msi` or `.exe` installer
+        2. Follow the installation wizard
+        3. Note the installation path (e.g., `C:\Program Files\Java\jdk-11`)
+        4. The installer automatically sets environment variables
+      </Tab>
+      
+      <Tab title="macOS">
+        ```bash
+        # Using Homebrew (recommended)
+        brew install openjdk@11
+        
+        # Link it so the system finds it
+        sudo ln -sfn /usr/local/opt/openjdk@11/libexec/openjdk.jdk \
+          /Library/Java/JavaVirtualMachines/openjdk-11.jdk
+        ```
+      </Tab>
+      
+      <Tab title="Linux">
+        ```bash
+        # Ubuntu/Debian
+        sudo apt update
+        sudo apt install openjdk-11-jdk
+        
+        # Fedora/RHEL
+        sudo dnf install java-11-openjdk-devel
+        
+        # Verify installation
+        java -version
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+  
+  <Step title="Configure Android Studio JDK">
+    Set Android Studio to use JDK 11:
+    
+    1. Open **Android Studio > Settings** (or **Preferences** on macOS)
+    2. Navigate to **Build, Execution, Deployment > Build Tools > Gradle**
+    3. Set **Gradle JDK** to **11**
+    4. Click **Apply** and **OK**
+    
+    <Info>
+    Android Studio includes a bundled JDK, but using JDK 11 explicitly ensures compatibility with RegistroX's Gradle configuration.
+    </Info>
+  </Step>
+</Steps>
+
+## Configure Android SDK
+
+<Steps>
+  <Step title="Open SDK Manager">
+    1. Launch Android Studio
+    2. Click **More Actions > SDK Manager** (or **Tools > SDK Manager** if a project is open)
+    3. The SDK Manager shows installed and available SDK components
+  </Step>
+  
+  <Step title="Install Required SDK Platforms">
+    In the **SDK Platforms** tab, install:
+    
+    <CodeGroup>
+      ```text Required
+      ✅ Android 14.0 (API 36) - Target SDK
+      ✅ Android 7.0 (API 24) - Minimum SDK
+      ```
+      
+      ```text Recommended
+      ✅ Android 13.0 (API 33)
+      ✅ Android 12.0 (API 31)
+      ✅ Android 11.0 (API 30)
+      ```
+    </CodeGroup>
+    
+    These versions ensure compatibility across a wide range of devices.
+    
+    <Note>
+    The app's minimum SDK is **API 24 (Android 7.0)**, covering ~95% of active Android devices as of 2024.
+    </Note>
+  </Step>
+  
+  <Step title="Install SDK Build Tools">
+    In the **SDK Tools** tab, ensure these are installed:
+    
+    - ✅ **Android SDK Build-Tools** (latest version)
+    - ✅ **Android SDK Platform-Tools**
+    - ✅ **Android SDK Tools**
+    - ✅ **Android Emulator**
+    - ✅ **Intel x86 Emulator Accelerator (HAXM)** (Windows/Linux with Intel CPU)
+    - ✅ **Google Play Services**
+    
+    <Warning>
+    On Apple Silicon Macs, skip **HAXM** and use the ARM-based emulator images instead.
+    </Warning>
+  </Step>
+  
+  <Step title="Accept SDK Licenses">
+    Accept all SDK licenses to avoid build issues:
+    
+    ```bash
+    # Navigate to SDK directory
+    cd ~/Library/Android/sdk  # macOS
+    cd %LOCALAPPDATA%\Android\Sdk  # Windows
+    cd ~/Android/Sdk  # Linux
+    
+    # Accept licenses
+    ./tools/bin/sdkmanager --licenses
+    ```
+    
+    Type `y` and press Enter for each license agreement.
+  </Step>
+</Steps>
+
+## Set Up Android Emulator (Optional)
+
+While a physical device is recommended for QR scanning, an emulator is useful for development.
+
+<Steps>
+  <Step title="Open AVD Manager">
+    1. In Android Studio, click **More Actions > Virtual Device Manager**
+    2. Click **Create Virtual Device**
+  </Step>
+  
+  <Step title="Select Device Definition">
+    Choose a device profile:
+    
+    <CardGroup cols={2}>
+      <Card title="Pixel 6" icon="mobile">
+        Modern device, 1080x2400, good for testing Material 3
+      </Card>
+      <Card title="Pixel 4a" icon="mobile">
+        Smaller screen, 1080x2340, tests compact layouts
+      </Card>
+    </CardGroup>
+    
+    Click **Next** after selecting.
+  </Step>
+  
+  <Step title="Select System Image">
+    Download and select a system image:
+    
+    - **API Level:** 36 (Android 14.0)
+    - **ABI:** x86_64 (Intel) or arm64-v8a (Apple Silicon)
+    - **Target:** Google APIs (includes Play Store)
+    
+    <Info>
+    The first download may take several minutes. System images are typically 1-2 GB in size.
+    </Info>
+  </Step>
+  
+  <Step title="Configure AVD Settings">
+    Customize emulator settings:
+    
+    ```yaml
+    AVD Name: RegistroX_Dev
+    Startup orientation: Portrait
+    Emulated Performance: Hardware - GLES 2.0
+    Boot option: Quick Boot
+    ```
+    
+    <Note>
+    RegistroX is locked to portrait orientation, so configure your AVD accordingly for realistic testing.
+    </Note>
+  </Step>
+  
+  <Step title="Launch Emulator">
+    Click the **Play** button (▶️) next to your AVD to launch it.
+    
+    First boot takes 2-3 minutes. Subsequent boots use Quick Boot and launch in ~10 seconds.
+  </Step>
+</Steps>
+
+## Clone and Configure RegistroX
+
+<Steps>
+  <Step title="Clone Repository">
+    Clone the RegistroX repository from GitHub:
+    
+    ```bash
+    # Using HTTPS
+    git clone https://github.com/yourusername/registrox-proyecto.git
+    
+    # Or using SSH
+    git clone git@github.com:yourusername/registrox-proyecto.git
+    
+    # Navigate to project
+    cd registrox-proyecto
+    ```
+  </Step>
+  
+  <Step title="Open Project in Android Studio">
+    1. Launch Android Studio
+    2. Click **Open** on the welcome screen
+    3. Navigate to the `registrox-proyecto` folder
+    4. Click **OK**
+    
+    Android Studio will:
+    - Import the project
+    - Parse build files
+    - Sync Gradle dependencies
+    - Index source code
+    
+    <Info>
+    Initial project import and Gradle sync can take 5-10 minutes. Grab a coffee!
+    </Info>
+  </Step>
+  
+  <Step title="Configure Gradle">
+    Verify Gradle configuration in `gradle.properties`:
+    
+    ```properties
+    # gradle.properties
+    org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+    android.useAndroidX=true
+    kotlin.code.style=official
+    android.nonTransitiveRClass=true
+    ```
+    
+    <Warning>
+    If you have less than 8GB RAM, reduce `-Xmx2048m` to `-Xmx1024m` to prevent out-of-memory errors during builds.
+    </Warning>
+  </Step>
+  
+  <Step title="Verify Build Configuration">
+    Check `app/build.gradle.kts` for correct settings:
+    
+    ```kotlin
+    android {
+        namespace = "com.example.registrox_proyecto"
+        compileSdk = 36
+        
+        defaultConfig {
+            applicationId = "com.example.registrox_proyecto"
+            minSdk = 24
+            targetSdk = 36
+            versionCode = 1
+            versionName = "1.0"
+        }
+        
+        compileOptions {
+            sourceCompatibility = JavaVersion.VERSION_11
+            targetCompatibility = JavaVersion.VERSION_11
+        }
+        
+        kotlinOptions {
+            jvmTarget = "11"
+        }
+    }
+    ```
+  </Step>
+</Steps>
+
+## Install Dependencies
+
+RegistroX uses version catalogs for dependency management. All dependencies are declared in `gradle/libs.versions.toml`.
+
+<Steps>
+  <Step title="Sync Gradle Dependencies">
+    Click **Sync Now** in the banner that appears, or manually trigger sync:
+    
+    **File > Sync Project with Gradle Files**
+    
+    Gradle will download all required dependencies:
+    
+    <Accordion title="Core Dependencies">
+      ```kotlin
+      // Jetpack Compose
+      androidx.compose.bom (Bill of Materials)
+      androidx.material3
+      androidx.ui
+      androidx.ui.graphics
+      androidx.ui.tooling.preview
+      
+      // Kotlin
+      androidx.core.ktx
+      androidx.lifecycle.runtime.ktx
+      androidx.lifecycle.runtime.compose
+      androidx.lifecycle.viewmodel.compose
+      ```
+    </Accordion>
+    
+    <Accordion title="Navigation">
+      ```kotlin
+      // Navigation Compose
+      androidx.navigation:navigation-compose:2.7.5
+      androidx.navigation:navigation-runtime-ktx
+      ```
+    </Accordion>
+    
+    <Accordion title="Networking">
+      ```kotlin
+      // Retrofit for REST API
+      com.squareup.retrofit2:retrofit:2.9.0
+      com.squareup.retrofit2:converter-gson:2.9.0
+      
+      // OkHttp for logging
+      com.squareup.okhttp3:logging-interceptor:4.11.0
+      ```
+    </Accordion>
+    
+    <Accordion title="QR Code Scanning">
+      ```kotlin
+      // ZXing for QR generation and scanning
+      com.journeyapps:zxing-android-embedded:4.3.0
+      com.google.zxing:core:3.5.3
+      ```
+    </Accordion>
+    
+    <Accordion title="Data & Storage">
+      ```kotlin
+      // DataStore for preferences
+      androidx.datastore:datastore-preferences:1.1.1
+      
+      // Coil for image loading
+      io.coil-kt:coil-compose:2.6.0
+      ```
+    </Accordion>
+    
+    <Accordion title="Testing">
+      ```kotlin
+      // Unit Testing
+      junit:junit:4.13.2
+      
+      // Android Testing
+      androidx.test.ext:junit:1.2.1
+      androidx.test.espresso:espresso-core:3.6.1
+      androidx.test.espresso:espresso-intents:3.6.1
+      androidx.compose.ui:ui-test-junit4
+      ```
+    </Accordion>
+  </Step>
+  
+  <Step title="Verify Dependency Resolution">
+    Check the **Build** output window for successful dependency resolution:
+    
+    ```
+    BUILD SUCCESSFUL in 45s
+    ```
+    
+    If you encounter errors, try:
+    
+    ```bash
+    # Clean and rebuild
+    ./gradlew clean
+    ./gradlew build
+    ```
+  </Step>
+</Steps>
+
+## Configure Signing (Optional)
+
+For release builds, configure app signing:
+
+<Steps>
+  <Step title="Generate Keystore">
+    Generate a keystore for signing your APK:
+    
+    ```bash
+    keytool -genkey -v -keystore registrox.keystore \
+      -alias registrox -keyalg RSA -keysize 2048 -validity 10000
+    ```
+    
+    Enter details when prompted:
+    - Keystore password
+    - Key password
+    - Name, organization, location
+    
+    <Warning>
+    Keep your keystore file and passwords secure! You'll need them for all future app updates.
+    </Warning>
+  </Step>
+  
+  <Step title="Configure signing in build.gradle.kts">
+    Add signing configuration:
+    
+    ```kotlin
+    android {
+        signingConfigs {
+            create("release") {
+                storeFile = file("../registrox.keystore")
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = "registrox"
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+        
+        buildTypes {
+            release {
+                signingConfig = signingConfigs.getByName("release")
+                isMinifyEnabled = true
+                proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-rules.pro"
+                )
+            }
+        }
+    }
+    ```
+  </Step>
+</Steps>
+
+## Set Up Physical Device
+
+For the best development experience, especially for QR code scanning, use a physical Android device.
+
+<Steps>
+  <Step title="Enable Developer Options">
+    1. Open **Settings** on your Android device
+    2. Scroll to **About phone**
+    3. Tap **Build number** 7 times
+    4. Enter your device password/PIN
+    5. You'll see a toast: "You are now a developer!"
+  </Step>
+  
+  <Step title="Enable USB Debugging">
+    1. Go back to **Settings**
+    2. Open **Developer options** (now visible)
+    3. Enable **USB debugging**
+    4. Enable **Install via USB** (optional, for easier testing)
+  </Step>
+  
+  <Step title="Connect Device">
+    1. Connect your device via USB cable
+    2. On your device, tap **Allow** when prompted to authorize USB debugging
+    3. Check **Always allow from this computer** (optional)
+    
+    Verify connection:
+    
+    ```bash
+    adb devices
+    ```
+    
+    You should see your device listed:
+    ```
+    List of devices attached
+    ABC123XYZ    device
+    ```
+  </Step>
+  
+  <Step title="Install ADB Drivers (Windows Only)">
+    If your device isn't recognized on Windows:
+    
+    1. Download **Google USB Driver** from SDK Manager
+    2. Install manufacturer-specific drivers (Samsung, Xiaomi, etc.)
+    3. Restart Android Studio
+    4. Reconnect device
+    
+    <Info>
+    Most modern Windows versions automatically install USB drivers. Manual installation is rarely needed.
+    </Info>
+  </Step>
+</Steps>
+
+## Build and Run
+
+<Steps>
+  <Step title="Select Build Variant">
+    In Android Studio:
+    
+    1. Click **Build > Select Build Variant**
+    2. Choose **debug** for development
+    3. RegistroX supports two variants:
+       - **debug** - Development builds with logging
+       - **release** - Production builds (optimized, signed)
+  </Step>
+  
+  <Step title="Build the Project">
+    Build the project to verify everything is configured correctly:
+    
+    **Build > Make Project** (or press `Ctrl+F9` / `Cmd+F9`)
+    
+    First build takes 3-5 minutes. Watch the **Build** output:
+    
+    ```
+    BUILD SUCCESSFUL in 3m 24s
+    147 actionable tasks: 147 executed
+    ```
+  </Step>
+  
+  <Step title="Run on Device">
+    1. Select your device from the device dropdown
+    2. Click **Run** (▶️) or press `Shift+F10`
+    3. Android Studio installs and launches the app
+    
+    <Note>
+    The app will immediately request permissions. Grant all permissions for full functionality testing.
+    </Note>
+  </Step>
+</Steps>
+
+## Verify Installation
+
+<Steps>
+  <Step title="Check Logcat">
+    Open **Logcat** window and filter by `RegistroX`:
+    
+    ```
+    D/MainActivity: Permissions requested
+    D/API_LOGIN: Usuario encontrado: ...
+    ```
+    
+    Verify no critical errors appear.
+  </Step>
+  
+  <Step title="Test Core Features">
+    Manually test key features:
+    
+    - ✅ App launches without crashes
+    - ✅ Login/Register screens appear
+    - ✅ Navigation works (bottom bar)
+    - ✅ Camera permission granted
+    - ✅ Network requests succeed (check Logcat for OkHttp logs)
+  </Step>
+  
+  <Step title="Run Unit Tests">
+    Verify tests pass:
+    
+    ```bash
+    ./gradlew test
+    ```
+    
+    Expected output:
+    ```
+    BUILD SUCCESSFUL
+    ```
+  </Step>
+  
+  <Step title="Run Instrumentation Tests">
+    Run UI tests on your device:
+    
+    ```bash
+    ./gradlew connectedAndroidTest
+    ```
+    
+    Tests validate UI components like:
+    - BottomBarTest
+    - EntradaCardTest
+    - LoginScreenTest
+    - ScannerScreenTest
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Gradle sync fails">
+    **Symptoms:** Red errors in build files, "Gradle sync failed"
+    
+    **Solutions:**
+    1. Check internet connection
+    2. Invalidate caches: **File > Invalidate Caches > Invalidate and Restart**
+    3. Delete `.gradle` folder and re-sync
+    4. Update Gradle wrapper:
+       ```bash
+       ./gradlew wrapper --gradle-version=8.4
+       ```
+  </Accordion>
+  
+  <Accordion title="SDK not found errors">
+    **Symptoms:** "SDK location not found"
+    
+    **Solutions:**
+    1. Set SDK location: **File > Project Structure > SDK Location**
+    2. Ensure `local.properties` exists:
+       ```properties
+       sdk.dir=/Users/username/Library/Android/sdk
+       ```
+    3. Re-download SDK components in SDK Manager
+  </Accordion>
+  
+  <Accordion title="JDK version mismatch">
+    **Symptoms:** "Unsupported Java version", "Could not target platform: 'Java SE 11'"
+    
+    **Solutions:**
+    1. Verify JDK 11 is installed: `java -version`
+    2. Set Gradle JDK to 11 in **Settings > Build Tools > Gradle**
+    3. Update `build.gradle.kts`:
+       ```kotlin
+       compileOptions {
+           sourceCompatibility = JavaVersion.VERSION_11
+           targetCompatibility = JavaVersion.VERSION_11
+       }
+       ```
+  </Accordion>
+  
+  <Accordion title="Device not recognized">
+    **Symptoms:** Device doesn't appear in Android Studio device list
+    
+    **Solutions:**
+    1. Check USB cable (try a different cable)
+    2. Enable USB debugging on device
+    3. Revoke and re-authorize USB debugging
+    4. Run: `adb kill-server && adb start-server`
+    5. Install manufacturer USB drivers (Windows)
+  </Accordion>
+  
+  <Accordion title="Build too slow">
+    **Symptoms:** Builds take >5 minutes, system becomes unresponsive
+    
+    **Solutions:**
+    1. Increase Gradle memory in `gradle.properties`:
+       ```properties
+       org.gradle.jvmargs=-Xmx4096m
+       ```
+    2. Enable parallel builds:
+       ```properties
+       org.gradle.parallel=true
+       ```
+    3. Enable configuration cache:
+       ```properties
+       org.gradle.configuration-cache=true
+       ```
+    4. Use Gradle daemon:
+       ```properties
+       org.gradle.daemon=true
+       ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Run the app and test core features
+  </Card>
+  <Card title="Architecture Overview" icon="diagram-project" href="/architecture/overview">
+    Learn about app structure and design patterns
+  </Card>
+  <Card title="Development Guide" icon="code" href="/development/setup">
+    Start contributing to RegistroX
+  </Card>
+  <Card title="API Reference" icon="cloud" href="/api/overview">
+    Explore REST API endpoints
+  </Card>
+</CardGroup>
+
+## Additional Resources
+
+<CardGroup cols={2}>
+  <Card title="Android Developer Docs" icon="book" href="https://developer.android.com/docs">
+    Official Android development documentation
+  </Card>
+  <Card title="Kotlin Documentation" icon="book" href="https://kotlinlang.org/docs/home.html">
+    Learn Kotlin programming language
+  </Card>
+  <Card title="Jetpack Compose Tutorial" icon="mobile" href="https://developer.android.com/jetpack/compose/tutorial">
+    Master declarative UI with Compose
+  </Card>
+  <Card title="Material Design 3" icon="palette" href="https://m3.material.io/">
+    Material 3 design guidelines
+  </Card>
+</CardGroup>

@@ -1,0 +1,453 @@
+---
+title: Compras (Purchases)
+description: Purchase management endpoints for ticket transactions
+---
+
+Manage ticket purchases including creating new purchases and retrieving purchase history.
+
+## Get All Purchases
+
+<ParamField path="GET /api/v1/compras" type="endpoint">
+  Retrieve a list of all purchases.
+</ParamField>
+
+**Endpoint:** `GET /api/v1/compras`
+
+**Response:**
+
+<ResponseField name="response" type="Compra[]">
+  Array of purchase objects
+  
+  <Expandable title="Compra properties">
+    <ResponseField name="id" type="long">
+      Unique purchase identifier
+    </ResponseField>
+    
+    <ResponseField name="fechaCompra" type="string">
+      Purchase date and time (ISO 8601 format, nullable)
+    </ResponseField>
+    
+    <ResponseField name="usuario" type="Usuario" required>
+      User who made the purchase
+      
+      <Expandable title="Usuario properties">
+        <ResponseField name="id" type="long">
+          User ID
+        </ResponseField>
+        
+        <ResponseField name="email" type="string" required>
+          User's email address
+        </ResponseField>
+        
+        <ResponseField name="rol" type="Rol" required>
+          User's role object
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    
+    <ResponseField name="compraEntradas" type="CompraEntrada[]">
+      List of tickets included in this purchase (defaults to empty list)
+      
+      <Expandable title="CompraEntrada properties">
+        <ResponseField name="id" type="long">
+          Purchase-ticket association ID
+        </ResponseField>
+        
+        <ResponseField name="estado" type="string" default="disponible">
+          Ticket status ("disponible", "usado")
+        </ResponseField>
+        
+        <ResponseField name="codigoQR" type="string">
+          QR code for this specific ticket (nullable)
+        </ResponseField>
+        
+        <ResponseField name="entrada" type="Entrada">
+          Full ticket details (nullable)
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example Request:**
+
+```kotlin
+val response = RetrofitInstance.comprasApi.getCompras()
+if (response.isSuccessful) {
+    val compras = response.body() ?: emptyList()
+    Log.d("API", "Found ${compras.size} purchases")
+}
+```
+
+**Example Response:**
+
+```json
+[
+  {
+    "id": 1,
+    "fechaCompra": "2024-03-15T14:30:00Z",
+    "usuario": {
+      "id": 1,
+      "email": "usuario@example.com",
+      "rol": {
+        "id": 2,
+        "nombre": "USUARIO"
+      }
+    },
+    "compraEntradas": [
+      {
+        "id": 1,
+        "estado": "disponible",
+        "codigoQR": "QR123456789",
+        "entrada": {
+          "id": 1,
+          "titulo": "Concierto de Rock",
+          "lugar": "Estadio Nacional",
+          "precio": 25000.0,
+          "estado": "disponible",
+          "codigoQR": "QR123456789",
+          "cantidad": 1,
+          "usuarioEmail": "usuario@example.com"
+        }
+      },
+      {
+        "id": 2,
+        "estado": "usado",
+        "codigoQR": "QR987654321",
+        "entrada": {
+          "id": 2,
+          "titulo": "Festival de Jazz",
+          "lugar": "Teatro Municipal",
+          "precio": 35000.0,
+          "estado": "usado",
+          "codigoQR": "QR987654321",
+          "cantidad": 1,
+          "usuarioEmail": "usuario@example.com"
+        }
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "fechaCompra": "2024-03-16T10:15:00Z",
+    "usuario": {
+      "id": 2,
+      "email": "otro@example.com",
+      "rol": {
+        "id": 2,
+        "nombre": "USUARIO"
+      }
+    },
+    "compraEntradas": [
+      {
+        "id": 3,
+        "estado": "disponible",
+        "codigoQR": "QR456789123",
+        "entrada": {
+          "id": 3,
+          "titulo": "Obra de Teatro",
+          "lugar": "Centro Cultural",
+          "precio": 15000.0,
+          "estado": "disponible",
+          "codigoQR": "QR456789123",
+          "cantidad": 1,
+          "usuarioEmail": "otro@example.com"
+        }
+      }
+    ]
+  }
+]
+```
+
+## Create Purchase
+
+<ParamField path="POST /api/v1/compras" type="endpoint">
+  Create a new purchase transaction.
+</ParamField>
+
+**Endpoint:** `POST /api/v1/compras`
+
+**Request Body:**
+
+<ParamField body="usuario" type="Usuario" required>
+  User making the purchase
+  
+  <Expandable title="Usuario structure">
+    <ParamField body="id" type="long">
+      User ID
+    </ParamField>
+    
+    <ParamField body="email" type="string" required>
+      User's email address
+    </ParamField>
+    
+    <ParamField body="rol" type="Rol" required>
+      User's role object
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="compraEntradas" type="CompraEntrada[]">
+  List of tickets being purchased (optional, defaults to empty list)
+  
+  <Expandable title="CompraEntrada structure">
+    <ParamField body="estado" type="string" default="disponible">
+      Initial ticket status
+    </ParamField>
+    
+    <ParamField body="entrada" type="Entrada">
+      Ticket details to purchase
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="fechaCompra" type="string">
+  Purchase timestamp (ISO 8601 format, nullable - server may set automatically)
+</ParamField>
+
+**Response:**
+
+<ResponseField name="response" type="Compra">
+  Created purchase object with generated ID and complete details
+</ResponseField>
+
+**Example Request:**
+
+```kotlin
+val usuario = Usuario(
+    id = 1,
+    email = "usuario@example.com",
+    rol = Rol(id = 2, nombre = "USUARIO")
+)
+
+val entrada = Entrada(
+    id = 1,
+    titulo = "Concierto de Rock",
+    lugar = "Estadio Nacional",
+    precio = 25000.0,
+    estado = "disponible",
+    cantidad = 1
+)
+
+val compraEntrada = CompraEntrada(
+    estado = "disponible",
+    entrada = entrada
+)
+
+val nuevaCompra = Compra(
+    usuario = usuario,
+    compraEntradas = listOf(compraEntrada),
+    fechaCompra = "2024-03-17T15:00:00Z"
+)
+
+val response = RetrofitInstance.comprasApi.createCompra(nuevaCompra)
+if (response.isSuccessful) {
+    val compra = response.body()
+    Log.d("API", "Purchase created with ID: ${compra?.id}")
+}
+```
+
+**Example Response:**
+
+```json
+{
+  "id": 3,
+  "fechaCompra": "2024-03-17T15:00:00Z",
+  "usuario": {
+    "id": 1,
+    "email": "usuario@example.com",
+    "rol": {
+      "id": 2,
+      "nombre": "USUARIO"
+    }
+  },
+  "compraEntradas": [
+    {
+      "id": 4,
+      "estado": "disponible",
+      "codigoQR": "QR111222333",
+      "entrada": {
+        "id": 1,
+        "titulo": "Concierto de Rock",
+        "lugar": "Estadio Nacional",
+        "precio": 25000.0,
+        "estado": "disponible",
+        "codigoQR": "QR111222333",
+        "cantidad": 1,
+        "usuarioEmail": "usuario@example.com"
+      }
+    }
+  ]
+}
+```
+
+## Purchase Flow
+
+Typical purchase workflow in RegistroX:
+
+1. **Browse Tickets:** User views available tickets via `GET /api/v1/entradas`
+2. **Select Tickets:** User selects tickets to purchase
+3. **Create Purchase:** App calls `POST /api/v1/compras` with user and ticket details
+4. **Generate QR:** Backend generates unique QR codes for each ticket
+5. **Confirmation:** User receives purchase confirmation with QR codes
+6. **View History:** User can view purchases via `GET /api/v1/compras`
+
+**Implementation Example:**
+
+```kotlin
+class CompraRepository {
+    suspend fun createPurchase(
+        usuario: Usuario,
+        selectedTickets: List<Entrada>
+    ): Compra? {
+        return try {
+            val compraEntradas = selectedTickets.map { entrada ->
+                CompraEntrada(
+                    estado = "disponible",
+                    entrada = entrada
+                )
+            }
+            
+            val nuevaCompra = Compra(
+                usuario = usuario,
+                compraEntradas = compraEntradas,
+                fechaCompra = getCurrentTimestamp()
+            )
+            
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.comprasApi.createCompra(nuevaCompra)
+            }
+            
+            if (response.isSuccessful) {
+                Log.d("API", "Purchase successful")
+                response.body()
+            } else {
+                Log.e("API", "Error: ${response.code()}")
+                null
+            }
+        } catch (e: Exception) {
+            Log.e("API", "Exception: ${e.localizedMessage}")
+            null
+        }
+    }
+    
+    suspend fun getUserPurchases(userEmail: String): List<Compra> {
+        return try {
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.comprasApi.getCompras()
+            }
+            
+            if (response.isSuccessful) {
+                response.body()
+                    ?.filter { it.usuario.email == userEmail }
+                    ?: emptyList()
+            } else {
+                emptyList()
+            }
+        } catch (e: Exception) {
+            Log.e("API", "Error fetching purchases: ${e.localizedMessage}")
+            emptyList()
+        }
+    }
+}
+```
+
+## Purchase Statistics
+
+**Calculate total spent by user:**
+
+```kotlin
+fun calculateTotalSpent(compras: List<Compra>): Double {
+    return compras.sumOf { compra ->
+        compra.compraEntradas?.sumOf { compraEntrada ->
+            compraEntrada.entrada?.precio ?: 0.0
+        } ?: 0.0
+    }
+}
+```
+
+**Count tickets by status:**
+
+```kotlin
+fun getTicketStats(compras: List<Compra>): Map<String, Int> {
+    val allTickets = compras.flatMap { it.compraEntradas ?: emptyList() }
+    
+    return mapOf(
+        "total" to allTickets.size,
+        "disponible" to allTickets.count { it.estado == "disponible" },
+        "usado" to allTickets.count { it.estado == "usado" }
+    )
+}
+```
+
+## Data Relationships
+
+The purchase model establishes relationships between:
+
+- **Compra ↔ Usuario:** One-to-many (user can have multiple purchases)
+- **Compra ↔ CompraEntrada:** One-to-many (purchase contains multiple tickets)
+- **CompraEntrada ↔ Entrada:** One-to-one (each purchase-ticket links to ticket details)
+
+```
+Compra
+├── id: 1
+├── fechaCompra: "2024-03-15T14:30:00Z"
+├── usuario
+│   ├── id: 1
+│   ├── email: "usuario@example.com"
+│   └── rol: { id: 2, nombre: "USUARIO" }
+└── compraEntradas: [
+    {
+      id: 1,
+      estado: "disponible",
+      codigoQR: "QR123456789",
+      entrada: {
+        id: 1,
+        titulo: "Concierto de Rock",
+        precio: 25000.0,
+        ...
+      }
+    }
+]
+```
+
+## Error Handling
+
+**Common error scenarios:**
+
+```kotlin
+try {
+    val response = repository.createCompra(nuevaCompra)
+    
+    when {
+        response.isSuccessful -> {
+            val compra = response.body()
+            // Process successful purchase
+            showSuccess("Compra realizada exitosamente")
+        }
+        response.code() == 400 -> {
+            // Invalid request data
+            showError("Datos de compra inválidos")
+        }
+        response.code() == 404 -> {
+            // Ticket not found or unavailable
+            showError("Entrada no disponible")
+        }
+        response.code() == 500 -> {
+            // Server error
+            showError("Error del servidor")
+        }
+        else -> {
+            showError("Error: ${response.code()}")
+        }
+    }
+} catch (e: Exception) {
+    showError("Error de conexión: ${e.localizedMessage}")
+}
+```
+
+## Related Models
+
+- [Compra Model](/api/models/compra) - Complete purchase data structure
+- [Usuario Model](/api/models/user) - User model details
+- [Entrada Model](/api/models/entrada) - Ticket model details

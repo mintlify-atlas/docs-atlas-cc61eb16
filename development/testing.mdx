@@ -1,0 +1,529 @@
+---
+title: 'Testing'
+description: 'Learn how to write and run tests for RegistroX Android application'
+---
+
+## Testing Overview
+
+RegistroX uses **AndroidX Test** and **Compose UI Testing** for comprehensive UI testing. All tests are instrumented tests that run on Android devices or emulators.
+
+<Note>
+  RegistroX focuses on **instrumented tests** (androidTest) that verify UI behavior with Compose UI Test framework.
+</Note>
+
+## Test Structure
+
+Tests are located in `app/src/androidTest/java/com/example/registrox_proyecto/`:
+
+```
+androidTest/
+├── ui/
+│   ├── components/
+│   │   ├── bottombar/BottomBarTest.kt
+│   │   ├── cards/EntradaCardTest.kt
+│   │   ├── cards/TicketCardTest.kt
+│   │   └── topbar/TopBarTest.kt
+│   └── screens/
+│       ├── LoginScreenTest.kt
+│       ├── HomeScreenTest.kt
+│       ├── RegisterScreenTest.kt
+│       ├── EntradaScreenTest.kt
+│       ├── ProfileScreenTest.kt
+│       ├── ComprasScreenTest.kt
+│       └── ...
+└── ExampleInstrumentedTest.kt
+```
+
+## Testing Dependencies
+
+From `app/build.gradle.kts:64-75`, RegistroX uses:
+
+```kotlin
+// Testing dependencies
+androidTestImplementation("androidx.test.ext:junit:1.2.1")
+androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+androidTestImplementation("androidx.test.espresso:espresso-intents:3.6.1")
+androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+androidTestImplementation(platform(libs.androidx.compose.bom))
+androidTestImplementation(libs.androidx.ui.test.junit4)
+
+// Debug-only dependencies
+debugImplementation(libs.androidx.ui.tooling)
+debugImplementation(libs.androidx.ui.test.manifest)
+```
+
+## Writing Tests
+
+### Test Structure with ComposeTestRule
+
+All Compose UI tests use `ComposeTestRule` from `androidx.compose.ui.test.junit4`:
+
+```kotlin
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Rule
+import org.junit.Test
+
+class MyScreenTest {
+    @get:Rule
+    val composeTestRule = createComposeRule()
+    
+    @Test
+    fun myTest() {
+        composeTestRule.setContent {
+            // Set up your composable
+        }
+        
+        // Perform assertions
+    }
+}
+```
+
+### Example: LoginScreen Test
+
+From `LoginScreenTest.kt:102-184`, here's how to test the login screen:
+
+<CodeGroup>
+```kotlin Display Elements Test
+@Test
+fun loginScreen_muestraCamposCorrectamente() {
+    composeTestRule.setContent {
+        LoginScreenTestable(
+            formState = LoginFormState(),
+            isLoading = false,
+            onEmailChange = {},
+            onPasswordChange = {},
+            onLoginClick = {},
+            onRegisterClick = {}
+        )
+    }
+    
+    // Assert all UI elements are displayed
+    composeTestRule.onNodeWithText("Bienvenido a RegistroX").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Correo").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Contraseña").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Iniciar Sesion").assertIsDisplayed()
+    composeTestRule.onNodeWithText("¿No tienes cuenta? Registrate").assertIsDisplayed()
+}
+```
+
+```kotlin Error State Test
+@Test
+fun loginScreen_muestraErrorEnEmail() {
+    val state = LoginFormState(
+        email = "malo",
+        emailError = "Formato de email inválido"
+    )
+    
+    composeTestRule.setContent {
+        LoginScreenTestable(
+            formState = state,
+            isLoading = false,
+            onEmailChange = {},
+            onPasswordChange = {},
+            onLoginClick = {},
+            onRegisterClick = {}
+        )
+    }
+    
+    // Assert error message is displayed
+    composeTestRule.onNodeWithText("Formato de email inválido").assertIsDisplayed()
+}
+```
+
+```kotlin Disabled State Test
+@Test
+fun loginScreen_botonDeshabilitadoCuandoFormularioInvalido() {
+    composeTestRule.setContent {
+        LoginScreenTestable(
+            formState = LoginFormState(isValid = false),
+            isLoading = false,
+            onEmailChange = {},
+            onPasswordChange = {},
+            onLoginClick = {},
+            onRegisterClick = {}
+        )
+    }
+    
+    // Assert login button is disabled
+    composeTestRule.onNodeWithText("Iniciar Sesion").assertIsNotEnabled()
+}
+```
+
+```kotlin Interaction Test
+@Test
+fun loginScreen_clickEnRegistrateEjecutaCallback() {
+    var clicked = false
+    
+    composeTestRule.setContent {
+        LoginScreenTestable(
+            formState = LoginFormState(),
+            isLoading = false,
+            onEmailChange = {},
+            onPasswordChange = {},
+            onLoginClick = {},
+            onRegisterClick = { clicked = true }
+        )
+    }
+    
+    // Perform click action
+    composeTestRule.onNodeWithText("¿No tienes cuenta? Registrate").performClick()
+    
+    // Assert callback was invoked
+    assert(clicked)
+}
+```
+</CodeGroup>
+
+### Example: HomeScreen Test
+
+From `HomeScreenTest.kt:121-292`, here's how to test a more complex screen:
+
+<CodeGroup>
+```kotlin List Display Test
+@Test
+fun homeScreen_muestraEntradas() {
+    val entradas = listOf(
+        Entrada(id = 1L, titulo = "Concierto Rock", precio = 15000.0, estado = "disponible"),
+        Entrada(id = 2L, titulo = "Teatro Infantil", precio = 9000.0, estado = "ocupada")
+    )
+    
+    composeTestRule.setContent {
+        HomeScreenTestable(
+            entradas = entradas,
+            mensaje = "",
+            carrito = emptyList(),
+            onAgregar = {},
+            onComprar = {},
+            onEliminar = {}
+        )
+    }
+    
+    // Assert both entries are displayed
+    composeTestRule.onNodeWithText("Concierto Rock").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Teatro Infantil").assertIsDisplayed()
+}
+```
+
+```kotlin Search/Filter Test
+@Test
+fun homeScreen_filtraEntradas() {
+    val entradas = listOf(
+        Entrada(id = 1L, titulo = "Concierto Rock", estado = "disponible"),
+        Entrada(id = 2L, titulo = "Teatro Infantil", estado = "ocupada")
+    )
+    
+    composeTestRule.setContent {
+        HomeScreenTestable(
+            entradas = entradas,
+            mensaje = "",
+            carrito = emptyList(),
+            onAgregar = {},
+            onComprar = {},
+            onEliminar = {}
+        )
+    }
+    
+    // Perform text input in search field
+    composeTestRule.onNodeWithText("Buscar entradas...").performTextInput("rock")
+    
+    // Assert filtered results
+    composeTestRule.onNodeWithText("Concierto Rock").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Teatro Infantil").assertDoesNotExist()
+}
+```
+
+```kotlin Loading State Test
+@Test
+fun homeScreen_muestraLoadingCuandoFiltradoVacio() {
+    composeTestRule.setContent {
+        HomeScreenTestable(
+            entradas = listOf(entradaDisponible),
+            mensaje = "",
+            carrito = emptyList(),
+            onAgregar = {},
+            onComprar = {},
+            onEliminar = {}
+        )
+    }
+    
+    // Search for non-existent entry
+    composeTestRule.onNodeWithText("Buscar entradas...").performTextInput("asdfgh")
+    
+    // Assert loading indicator is shown
+    composeTestRule.onNodeWithTag("loading").assertIsDisplayed()
+}
+```
+
+```kotlin Conditional UI Test
+@Test
+fun homeScreen_muestraBotonesCarrito() {
+    val entrada = Entrada(id = 1L, titulo = "Concierto", estado = "disponible")
+    
+    composeTestRule.setContent {
+        HomeScreenTestable(
+            entradas = listOf(entrada),
+            mensaje = "",
+            carrito = listOf(entrada), // Cart has items
+            onAgregar = {},
+            onComprar = {},
+            onEliminar = {}
+        )
+    }
+    
+    // Assert cart buttons are displayed
+    composeTestRule.onNodeWithText("Comprar (1)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Eliminar").assertIsDisplayed()
+}
+```
+</CodeGroup>
+
+## Compose Test API
+
+### Finding Nodes
+
+Use finders to locate UI elements:
+
+```kotlin
+// Find by text
+composeTestRule.onNodeWithText("Login")
+
+// Find by content description
+composeTestRule.onNodeWithContentDescription("Profile Icon")
+
+// Find by test tag
+composeTestRule.onNodeWithTag("loading_indicator")
+
+// Find multiple nodes
+composeTestRule.onAllNodesWithText("Add to Cart")
+```
+
+<Note>
+  Use `Modifier.testTag("tag_name")` in your composables to make them easier to test.
+</Note>
+
+### Assertions
+
+Verify node properties:
+
+```kotlin
+// Visibility
+.assertIsDisplayed()
+.assertDoesNotExist()
+
+// State
+.assertIsEnabled()
+.assertIsNotEnabled()
+.assertIsSelected()
+
+// Text content
+.assertTextEquals("Expected Text")
+.assertTextContains("Partial")
+```
+
+### Actions
+
+Perform user interactions:
+
+```kotlin
+// Click
+.performClick()
+
+// Text input
+.performTextInput("Hello")
+.performTextClearance()
+.performTextReplacement("New Text")
+
+// Scrolling
+.performScrollTo()
+.performScrollToIndex(5)
+
+// Gestures
+.performTouchInput { swipeLeft() }
+.performTouchInput { longClick() }
+```
+
+## Testable Composables Pattern
+
+RegistroX uses **testable composable variants** to isolate UI logic from ViewModels:
+
+```kotlin
+// Production composable
+@Composable
+fun LoginScreen(navController: NavController, viewModel: LoginViewModel) {
+    val formState by viewModel.formState.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    
+    LoginScreenTestable(
+        formState = formState,
+        isLoading = isLoading,
+        onEmailChange = viewModel::onEmailChange,
+        onPasswordChange = viewModel::onPasswordChange,
+        onLoginClick = viewModel::login,
+        onRegisterClick = { navController.navigate(Routes.REGISTER) }
+    )
+}
+
+// Testable composable (accepts state and callbacks)
+@Composable
+fun LoginScreenTestable(
+    formState: LoginFormState,
+    isLoading: Boolean,
+    onEmailChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onLoginClick: () -> Unit,
+    onRegisterClick: () -> Unit
+) {
+    // UI implementation
+}
+```
+
+<Note>
+  This pattern allows testing UI logic without mocking ViewModels or navigation.
+</Note>
+
+## Running Tests
+
+### From Android Studio
+
+<Steps>
+  <Step title="Run All Tests">
+    Right-click on `androidTest` directory → **Run 'Tests in androidTest'**
+  </Step>
+  
+  <Step title="Run Single Test File">
+    Right-click on test file (e.g., `LoginScreenTest.kt`) → **Run 'LoginScreenTest'**
+  </Step>
+  
+  <Step title="Run Single Test">
+    Click the green play icon next to the test method → **Run**
+  </Step>
+</Steps>
+
+### From Command Line
+
+```bash
+# Run all instrumented tests
+./gradlew connectedAndroidTest
+
+# Run tests in a specific package
+./gradlew connectedAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.example.registrox_proyecto.ui.screens
+
+# Run a specific test class
+./gradlew connectedAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.registrox_proyecto.ui.screens.LoginScreenTest
+
+# Run a specific test method
+./gradlew connectedAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.registrox_proyecto.ui.screens.LoginScreenTest#loginScreen_muestraCamposCorrectamente
+```
+
+### Test Output
+
+Test results are saved to:
+
+```
+app/build/reports/androidTests/connected/index.html
+```
+
+Open this file in a browser to view detailed test results.
+
+## Test Coverage
+
+RegistroX tests cover:
+
+- **UI Rendering**: Elements display correctly
+- **State Management**: UI updates with state changes
+- **User Interactions**: Clicks, text input, navigation
+- **Error Handling**: Error messages display properly
+- **Conditional Logic**: UI shows/hides based on state
+- **Form Validation**: Buttons enable/disable correctly
+
+## Best Practices
+
+<Note>
+  **Test User Behavior**: Focus on what users see and do, not implementation details.
+</Note>
+
+<Note>
+  **Use Testable Composables**: Separate composables from ViewModels for easier testing.
+</Note>
+
+<Note>
+  **Test Tags**: Use `Modifier.testTag()` for elements without text.
+</Note>
+
+<Warning>
+  Avoid testing ViewModel logic in UI tests. Use unit tests for ViewModels instead.
+</Warning>
+
+<Warning>
+  Don't rely on pixel-perfect layout assertions. Focus on functional behavior.
+</Warning>
+
+## Common Testing Patterns
+
+### Testing Lists
+
+```kotlin
+// Assert list item count
+composeTestRule.onAllNodesWithTag("list_item").assertCountEquals(5)
+
+// Assert specific item exists
+composeTestRule.onNodeWithTag("item_1").assertIsDisplayed()
+```
+
+### Testing Dialogs
+
+```kotlin
+// Trigger dialog
+composeTestRule.onNodeWithText("Delete").performClick()
+
+// Assert dialog is shown
+composeTestRule.onNodeWithText("Confirm deletion?").assertIsDisplayed()
+
+// Interact with dialog
+composeTestRule.onNodeWithText("Confirm").performClick()
+```
+
+### Testing Navigation
+
+```kotlin
+// Create mock NavController
+val navController = TestNavHostController(ApplicationProvider.getApplicationContext())
+navController.setGraph(R.navigation.nav_graph)
+
+// Perform navigation action
+composeTestRule.onNodeWithText("Go to Profile").performClick()
+
+// Assert navigation occurred
+assertEquals(Routes.PROFILE, navController.currentBackStackEntry?.destination?.route)
+```
+
+## Debugging Tests
+
+### Print Semantics Tree
+
+View the entire UI structure:
+
+```kotlin
+composeTestRule.onRoot().printToLog("TAG")
+```
+
+### Take Screenshots
+
+```kotlin
+composeTestRule.onRoot().captureToImage().asAndroidBitmap().compress(...)
+```
+
+### Wait for Conditions
+
+```kotlin
+// Wait for node to appear
+composeTestRule.waitUntil(timeoutMillis = 5000) {
+    composeTestRule.onAllNodesWithText("Loaded").fetchSemanticsNodes().isNotEmpty()
+}
+```
+
+## Next Steps
+
+- Learn about [Contributing](/development/contributing) to add your own tests
+- Explore [ViewModels](/development/components/viewmodels) to understand state management
+- Read [Screens](/development/components/screens) documentation for UI structure

@@ -1,0 +1,417 @@
+---
+title: 'QR Code Scanning'
+description: 'Learn how RegistroX implements QR code scanning for ticket validation'
+---
+
+## Overview
+
+RegistroX uses the ZXing (Zebra Crossing) barcode scanning library to implement QR code scanning functionality. Workers with the TRABAJADOR role can scan ticket QR codes to validate entries and mark tickets as used.
+
+## Scanner Activity
+
+The ScannerActivity extends CaptureActivity from the ZXing library:
+
+```kotlin ScannerActivity.kt
+package com.example.registrox_proyecto.data.scannerqr
+
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import com.journeyapps.barcodescanner.CaptureActivity
+
+class ScannerActivity : CaptureActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+}
+```
+
+<Info>
+The activity is locked to portrait orientation to provide a consistent scanning experience.
+</Info>
+
+## Scanner Screen
+
+The ScannerScreen provides the UI for initiating and managing QR code scans:
+
+```kotlin ScannerScreen.kt
+@Composable
+fun ScannerScreen(
+    onBackClick: () -> Unit,
+    viewModel: ScannerViewModel = viewModel()
+) {
+    var mensaje by remember { mutableStateOf("Apunta la cámara al código QR de la entrada") }
+    val context = LocalContext.current
+    
+    val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        if (result.contents != null) {
+            if (NetworkUtils.isNetworkAvailable(context)) {
+                val hasInternet = NetworkUtils.isNetworkAvailable(context)
+                viewModel.validarEntrada(
+                    codigoQR = result.contents,
+                    hasInternet = hasInternet
+                )
+                mensaje = "Validando entrada..."
+            } else {
+                mensaje = "Sin conexion a internet"
+            }
+        } else {
+            mensaje = "No se detecto ningún codigo"
+        }
+    }
+
+    val mensajeOperacion by viewModel.mensajeOperacion
+}
+```
+
+## Scanner Configuration
+
+<Steps>
+  <Step title="Initialize Scanner Options">
+    Configure the scanner with appropriate settings for QR codes.
+    
+    ```kotlin ScannerScreen.kt
+    Button(
+        onClick = {
+            val options = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Apunta al QR de la entrada para validar")
+                setCaptureActivity(ScannerActivity::class.java)
+                setBeepEnabled(true)
+                setBarcodeImageEnabled(true)
+                setOrientationLocked(true)
+            }
+            qrLauncher.launch(options)
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+    ) {
+        Text("Iniciar Escaneo")
+    }
+    ```
+  </Step>
+
+  <Step title="Launch Scanner">
+    The launcher starts the ScannerActivity and waits for results.
+  </Step>
+
+  <Step title="Process Results">
+    When a QR code is detected, the result is processed and validated against the backend.
+  </Step>
+</Steps>
+
+## Scanner Options Explained
+
+<CardGroup cols={2}>
+  <Card title="setDesiredBarcodeFormats" icon="qrcode">
+    Limits scanning to QR codes only for improved performance and accuracy.
+  </Card>
+  
+  <Card title="setPrompt" icon="message">
+    Displays a custom message to guide users during scanning.
+  </Card>
+  
+  <Card title="setCaptureActivity" icon="camera">
+    Specifies the custom ScannerActivity with portrait orientation.
+  </Card>
+  
+  <Card title="setBeepEnabled" icon="volume-high">
+    Enables audio feedback when a code is successfully scanned.
+  </Card>
+  
+  <Card title="setBarcodeImageEnabled" icon="image">
+    Captures an image of the scanned barcode for reference.
+  </Card>
+  
+  <Card title="setOrientationLocked" icon="lock">
+    Prevents screen rotation during scanning for stability.
+  </Card>
+</CardGroup>
+
+## Ticket Validation
+
+After scanning, tickets are validated through the backend API:
+
+```kotlin CarritoViewModel.kt
+fun marcarEntradaUsadaRemota(codigoQR: String) {
+    viewModelScope.launch {
+        if (!NetworkUtils.isNetworkAvailable(context())) {
+            mensajeOperacion.value = "Sin conexion a internet"
+            return@launch
+        }
+
+        try {
+            val response = withContext(Dispatchers.IO) {
+                RetrofitInstance.apiEntradas.marcarEntradaUsada(codigoQR)
+            }
+            if (response.isSuccessful) {
+                val codigoLimpio = codigoQR.trim().uppercase()
+                val actualizados = ticketsUsuario.map {
+                    if (it.codigoQR?.uppercase() == codigoLimpio)
+                        it.copy(estado = "ocupada")
+                    else it
+                }
+                ticketsUsuario.clear()
+                ticketsUsuario.addAll(actualizados)
+                mensajeOperacion.value = response.body()?.get("mensaje") 
+                    ?: "Entrada validada correctamente"
+            } else {
+                mensajeOperacion.value = response.errorBody()?.string()
+                    ?: "Error al marcar la entrada como usada"
+            }
+        } catch (e: Exception) {
+            mensajeOperacion.value = "Error de red: ${e.localizedMessage}"
+        }
+    }
+}
+```
+
+## API Endpoint
+
+The validation endpoint marks tickets as used:
+
+```kotlin EntradasApiService.kt
+interface EntradasApiService {
+    @PATCH("api/v1/entradas/usar/{codigoQR}")
+    suspend fun marcarEntradaUsada(
+        @Path("codigoQR") codigoQR: String
+    ): Response<Map<String, String>>
+}
+```
+
+<Note>
+The API expects the QR code as a path parameter and returns a success/error message.
+</Note>
+
+## Visual Feedback
+
+The scanner provides color-coded feedback based on validation results:
+
+```kotlin ScannerScreen.kt
+if (mensajeOperacion.isNotEmpty()) {
+    Text(
+        text = mensajeOperacion,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (mensajeOperacion.contains("correctamente", ignoreCase = true))
+            MaterialTheme.colorScheme.primary
+        else
+            MaterialTheme.colorScheme.error
+    )
+}
+```
+
+## Manual Validation
+
+Workers can also validate tickets manually if scanning fails:
+
+```kotlin ScannerScreen.kt
+OutlinedButton(onClick = {
+    mensaje = "Introduce manualmente el codigo si procede."
+}) {
+    Text("Validacion Manual")
+}
+```
+
+<Warning>
+Manual validation should only be used as a fallback when QR scanning is not possible.
+</Warning>
+
+## QR Code Generation
+
+Tickets display QR codes generated from their unique identifiers:
+
+```kotlin QRCodeGenerator.kt
+object QRCodeGenerator {
+    fun generateQRCode(content: String, size: Int): Bitmap? {
+        return try {
+            val writer = QRCodeWriter()
+            val bitMatrix = writer.encode(content, BarcodeFormat.QR_CODE, size, size)
+            val width = bitMatrix.width
+            val height = bitMatrix.height
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+            
+            for (x in 0 until width) {
+                for (y in 0 until height) {
+                    bitmap.setPixel(
+                        x, y,
+                        if (bitMatrix[x, y]) Color.BLACK else Color.WHITE
+                    )
+                }
+            }
+            bitmap
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+```
+
+## Displaying QR Codes
+
+Tickets in the EntradasScreen display QR codes for scanning:
+
+```kotlin EntradaScreen.kt
+@Composable
+fun TicketCard(
+    ticket: CompraEntrada,
+    onClick: () -> Unit
+) {
+    val qrBitmap = remember(ticket.codigoQR) {
+        ticket.codigoQR?.let { QRCodeGenerator.generateQRCode(it, 450) }
+    }
+    
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clickable { onClick() },
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = ticket.entrada?.titulo ?: "Evento desconocido",
+                style = MaterialTheme.typography.titleLarge
+            )
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            qrBitmap?.let {
+                Image(
+                    bitmap = it.asImageBitmap(),
+                    contentDescription = "Codigo QR del ticket",
+                    modifier = Modifier
+                        .size(220.dp)
+                        .padding(8.dp)
+                )
+            }
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Codigo: ${ticket.codigoQR ?: "No disponible"}")
+        }
+    }
+}
+```
+
+## Permission Handling
+
+Camera permissions are requested in MainActivity:
+
+```kotlin MainActivity.kt
+class MainActivity : ComponentActivity() {
+    private val permisosNecesarios: Array<String> by lazy {
+        val permisos = mutableListOf(
+            Manifest.permission.CAMERA,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        // Additional permissions for different Android versions
+        permisos.toTypedArray()
+    }
+
+    private val permisosLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resultados ->
+            resultados.forEach { (permiso, otorgado) ->
+                android.util.Log.d("PERMISOS", "$permiso => $otorgado")
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        permisosLauncher.launch(permisosNecesarios)
+    }
+}
+```
+
+<Info>
+Camera permission is required for QR scanning. The app requests it on startup.
+</Info>
+
+## Role-Based Access
+
+Only workers can access the scanner:
+
+```kotlin MainActivity.kt
+val bottomItems = listOf(BottomNavItem.Home, BottomNavItem.QR, BottomNavItem.Profile) +
+        if (user?.role == Role.TRABAJADOR)
+            listOf(BottomNavItem.Scan) else emptyList()
+```
+
+## Navigation Integration
+
+The scanner is accessed through the bottom navigation bar:
+
+```kotlin NavGraph.kt
+composable(Routes.TRABAJADOR) {
+    val current = user
+    if (current?.role == Role.TRABAJADOR)
+        HomeTrabajadorScreen(
+            onBackClick = { navController.navigate(Routes.HOME) },
+            carritoViewModel = carritoViewModel
+        )
+    else {
+        LaunchedEffect(Unit) {
+            navController.navigate(Routes.HOME) {
+                popUpTo(Routes.TRABAJADOR) { inclusive = true }
+            }
+        }
+    }
+}
+```
+
+<Warning>
+Users without the TRABAJADOR role are automatically redirected away from scanner screens.
+</Warning>
+
+## Internet Guard
+
+Scanning functionality is protected by network monitoring:
+
+```kotlin ScannerScreen.kt
+Scaffold { padding ->
+    InternetGuard {
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            // Scanner UI
+        }
+    }
+}
+```
+
+## Dependencies
+
+Add ZXing to your `build.gradle`:
+
+```kotlin build.gradle.kts
+dependencies {
+    implementation("com.google.zxing:core:3.5.1")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+}
+```
+
+## Best Practices
+
+1. **Always check camera permissions** before launching the scanner
+2. **Validate network connectivity** before API calls
+3. **Provide clear visual feedback** for scan results
+4. **Lock screen orientation** for consistent scanning experience
+5. **Generate unique QR codes** using timestamps and user data
+6. **Handle scan failures gracefully** with retry options
+7. **Implement role-based access** to restrict scanner to authorized users
+
+## Related Documentation
+
+- [User Roles](/features/user-roles) - Learn about TRABAJADOR permissions
+- [Shopping Cart](/features/shopping-cart) - Ticket purchase and management
+- [API Integration](/api/validation) - Validation API endpoints
