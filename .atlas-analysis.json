@@ -1,0 +1,115 @@
+{
+  "projectType": "saas",
+  "projectName": "RegistroX",
+  "projectDescription": "Modern Android event ticketing platform with QR code validation and role-based access for customers and event staff",
+  "theme": "almond",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "quickstart", "installation"]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/authentication",
+              "features/ticket-browsing",
+              "features/shopping-cart",
+              "features/qr-scanning",
+              "features/user-roles"
+            ]
+          },
+          {
+            "group": "User Guides",
+            "pages": [
+              "guides/customer-guide",
+              "guides/worker-guide",
+              "guides/managing-profile",
+              "guides/purchasing-tickets"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/data-layer",
+              "architecture/ui-layer",
+              "architecture/navigation"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "API Endpoints",
+            "pages": [
+              "api/overview",
+              "api/authentication",
+              "api/entradas",
+              "api/compras"
+            ]
+          },
+          {
+            "group": "Models",
+            "pages": [
+              "api/models/user",
+              "api/models/entrada",
+              "api/models/compra"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Development",
+        "groups": [
+          {
+            "group": "Developer Guide",
+            "pages": [
+              "development/setup",
+              "development/project-structure",
+              "development/testing",
+              "development/contributing"
+            ]
+          },
+          {
+            "group": "Components",
+            "pages": [
+              "development/components/screens",
+              "development/components/viewmodels",
+              "development/components/data-stores"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "User authentication with OTP verification",
+    "Event ticket browsing and search",
+    "Shopping cart and purchase management",
+    "QR code ticket generation and scanning",
+    "Role-based access (customers and workers)",
+    "User profile management",
+    "Purchase history tracking",
+    "Offline data caching with DataStore"
+  ],
+  "publicApiSurface": [
+    "GET /api/v1/entradas - List all available tickets",
+    "PATCH /api/v1/entradas/usar/{codigoQR} - Mark ticket as used",
+    "EntradasApiService - Retrofit API service for tickets",
+    "ComprasApiService - Retrofit API service for purchases",
+    "UsuarioApiService - Retrofit API service for users",
+    "AuthRepository - Authentication repository",
+    "EntradasRepository - Tickets repository",
+    "ComprasRepository - Purchases repository",
+    "UsuarioRepository - User data repository"
+  ]
+}
